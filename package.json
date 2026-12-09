@@ -7,7 +7,7 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.js\"",
     "seed": "node src/seed.js",
     "desktop": "node desktop/launcher.mjs --console",
     "build:mac": "node packaging/build.mjs mac",
