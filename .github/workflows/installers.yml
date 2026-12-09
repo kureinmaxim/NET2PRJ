@@ -27,7 +27,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: node packaging/build.mjs mac --arch universal
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: macos
           path: dist/*.dmg
@@ -52,7 +52,7 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc "/DAppVersion=$version" "/DArch=${{ matrix.arch }}" packaging\windows\net2prj.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: windows-${{ matrix.arch }}
           path: |
@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with: { path: out, merge-multiple: true }
       - name: Выпуск
         env:

@@ -5,7 +5,9 @@
 //    и открыть окно. Локальный сервер сам останавливается, когда несколько минут
 //    нет открытых окон (если не включено keepRunning).
 //
-// Аргументы: --no-window  — только запустить сервер (автозапуск при входе в систему).
+// Аргументы: --no-window  — только запустить сервер (автозапуск при входе в систему);
+//            --embedded   — для родной оболочки macOS: не открывать браузер, а вывести
+//                           в stdout строку NET2PRJ_URL=<адрес>.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -130,15 +132,20 @@ export function openWindow(url, browser = 'auto') {
 }
 
 export async function main(argv = process.argv.slice(2)) {
+  const embedded = argv.includes('--embedded');
   const noWindow = argv.includes('--no-window');
   const dataDir = dataDirFor();
   fs.mkdirSync(dataDir, { recursive: true });
   if (!argv.includes('--console')) setupLog(dataDir);
   const cfg = readConfig(dataDir);
   console.log(`Запуск ${APP}; данные: ${dataDir}; настройки: ${JSON.stringify(cfg)}`);
+  const show = (url) => {
+    if (embedded) process.stdout.write(`NET2PRJ_URL=${url}\n`);
+    else if (!noWindow) openWindow(url, cfg.browser);
+  };
 
   if (cfg.server) {
-    if (!noWindow) openWindow(cfg.server, cfg.browser);
+    show(cfg.server);
     return;
   }
 
@@ -147,7 +154,7 @@ export async function main(argv = process.argv.slice(2)) {
     const st = await probe(base);
     if (st === 'net2prj') {
       console.log('Сервер уже работает на порту', port);
-      if (!noWindow) openWindow(`http://localhost:${port}`, cfg.browser);
+      show(`http://localhost:${port}`);
       return;
     }
     if (st !== 'free') {
@@ -166,7 +173,7 @@ export async function main(argv = process.argv.slice(2)) {
       if (e.code === 'EADDRINUSE') { console.log(`Порт ${port} уже занят`); continue; }
       throw e;
     }
-    if (!noWindow) openWindow(`http://localhost:${port}`, cfg.browser);
+    show(`http://localhost:${port}`);
     return;
   }
   throw new Error(`Нет свободного порта в диапазоне ${cfg.port}–${cfg.port + 9}`);

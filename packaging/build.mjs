@@ -1,6 +1,6 @@
 // Сборка настольных пакетов NET2PRJ со встроенным Node.js.
 //
-//   node packaging/build.mjs mac  [--arch universal|arm64|x64] [--system-node] [--no-dmg]
+//   node packaging/build.mjs mac  [--arch universal|arm64|x64] [--system-node] [--no-dmg] [--browser-window]
 //   node packaging/build.mjs win  [--arch x64|arm64]
 //
 // mac → dist/NET2PRJ.app и dist/NET2PRJ-<версия>-macos-<arch>.dmg   (только на macOS)
@@ -93,7 +93,7 @@ function stageApp(dest) {
 
 // ---------- macOS ----------
 
-const plist = () => `<?xml version="1.0" encoding="UTF-8"?>
+const plist = (native) => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>NET2PRJ</string>
@@ -105,13 +105,19 @@ const plist = () => `<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundleExecutable</key><string>NET2PRJ</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleDevelopmentRegion</key><string>ru</string>
-  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSMinimumSystemVersion</key><string>${native ? '11.3' : '11.0'}</string>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppTransportSecurity</key><dict>
+    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+  </dict>
   <key>NSHumanReadableCopyright</key><string>NET2PRJ — планирование производственных проектов</string>
 </dict></plist>
 `;
 
-// Запускает Node в фоне и сразу завершается: повторный запуск .app снова
-// доходит до launcher.mjs и открывает новое окно к уже работающему серверу.
+// Вариант без родной оболочки (--browser-window): запускает Node в фоне и сразу
+// завершается; окно открывает Chrome/Edge в режиме приложения.
 const macLauncher = `#!/bin/sh
 HERE="$(cd "$(dirname "$0")/../Resources" && pwd)"
 NODE="$HERE/node"
@@ -136,8 +142,26 @@ async function buildMac() {
   const C = path.join(app, 'Contents');
   mkdir(path.join(C, 'MacOS'));
   mkdir(path.join(C, 'Resources'));
-  fs.writeFileSync(path.join(C, 'Info.plist'), plist());
-  fs.writeFileSync(path.join(C, 'MacOS', 'NET2PRJ'), macLauncher, { mode: 0o755 });
+  const native = !flag('browser-window');
+  fs.writeFileSync(path.join(C, 'Info.plist'), plist(native));
+  const exe = path.join(C, 'MacOS', 'NET2PRJ');
+  if (native) {
+    // Родная оболочка: окно WebKit со своим значком в Dock (packaging/macos/NET2PRJ.swift).
+    const src = path.join(PKG, 'macos', 'NET2PRJ.swift');
+    const targets = arch === 'universal' ? ['arm64', 'x86_64'] : [arch === 'x64' ? 'x86_64' : 'arm64'];
+    const parts = targets.map((t) => {
+      const out = path.join(DIST, `NET2PRJ-${t}`);
+      log(`Компиляция оболочки (${t})`);
+      run('xcrun', ['swiftc', '-O', '-swift-version', '5', '-target', `${t}-apple-macos11.3`, '-o', out, src]);
+      return out;
+    });
+    if (parts.length > 1) run('lipo', ['-create', ...parts, '-output', exe]);
+    else fs.copyFileSync(parts[0], exe);
+    parts.forEach(rm);
+    fs.chmodSync(exe, 0o755);
+  } else {
+    fs.writeFileSync(exe, macLauncher, { mode: 0o755 });
+  }
   fs.copyFileSync(path.join(PKG, 'icons', 'icon.icns'), path.join(C, 'Resources', 'AppIcon.icns'));
   stageApp(path.join(C, 'Resources', 'app'));
 

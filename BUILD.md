@@ -27,7 +27,7 @@ NET2PRJ — это сервер на Node.js (встроенные `node:http` �
   и проверяются по `SHASUMS256.txt`. Какая версия Node встраивается — в
   [packaging/node-version.txt](packaging/node-version.txt): `24` — последняя 24.x,
   или точная, например `24.11.1`. Можно переопределить: `NODE_VERSION=24.11.1 node packaging/build.mjs …`;
-- для `.dmg` — macOS (`lipo`, `codesign`, `hdiutil` есть в системе);
+- для `.dmg` — macOS с Xcode или Command Line Tools (`swiftc`, `lipo`, `codesign`, `hdiutil`);
 - для `setup.exe` — Windows и [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 Перед сборкой — тесты:
@@ -49,6 +49,7 @@ node packaging/build.mjs mac
 
 - `--arch arm64` или `--arch x64` — только одна архитектура, пакет вдвое меньше;
 - `--no-dmg` — только `.app`;
+- `--browser-window` — без родной оболочки: окно открывается через Chrome/Edge (как в 0.2.0);
 - `--system-node` — без встроенного Node: `.app` запустит Node, установленный в системе
   (`/opt/homebrew/bin`, `/usr/local/bin`). Сборка не требует сети; удобно для проверки на своём Mac.
 
@@ -63,9 +64,15 @@ xattr -dr com.apple.quarantine /Applications/NET2PRJ.app
 Для распространения без этого шага нужны сертификат Developer ID и нотаризация (`notarytool`) —
 в сценарий не входят.
 
-Как устроен `.app`: `Contents/MacOS/NET2PRJ` — короткий shell-сценарий; он запускает
-`Contents/Resources/node app/desktop/launcher.mjs` в фоне и сразу завершается. Поэтому повторный
-запуск из Dock или Launchpad снова откроет окно, даже если сервер уже работает.
+Как устроен `.app`. `Contents/MacOS/NET2PRJ` — родная оболочка на Swift
+([packaging/macos/NET2PRJ.swift](packaging/macos/NET2PRJ.swift), собирается `swiftc` для arm64 и x86_64).
+У неё своё окно WebKit, свой значок в Dock и русское меню: «Правка» (копировать, вставить),
+«Вид» (обновить ⌘R, масштаб ⌘+ / ⌘−), «Открыть папку данных», «Открыть журнал».
+Оболочка запускает `Contents/Resources/node app/desktop/launcher.mjs --embedded`. Тот находит
+уже работающий сервер, берёт адрес NAS из `config.json` или поднимает локальный сервер и
+сообщает адрес строкой `NET2PRJ_URL=…`. Закрытие окна завершает программу; локальный сервер
+останавливается сам через ~3 минуты (если не включён `keepRunning`). Если сервер пропал
+(например, после сна), оболочка один раз поднимает его заново; вручную — ⌘R.
 
 ## Windows
 
@@ -136,11 +143,13 @@ docker compose up -d --build
 
 ## Проверка собранного пакета
 
-1. Запустить NET2PRJ. Должно открыться окно (Chrome или Edge в режиме приложения;
-   если их нет — браузер по умолчанию) с демо-проектом DDS.
-2. Запустить ещё раз — откроется второе окно к тому же серверу, второго сервера не будет.
+1. Запустить NET2PRJ. Должно открыться окно с демо-проектом DDS: на macOS — своё окно
+   и значок в Dock, на Windows — Edge или Chrome в режиме приложения.
+2. Windows: запустить ещё раз — откроется второе окно к тому же серверу, второго сервера не будет.
+   macOS: щелчок по значку в Dock выводит окно вперёд.
 3. Закрыть все окна — через ~3 минуты локальный сервер остановится сам.
-4. Журнал: `~/Library/Application Support/NET2PRJ/net2prj.log` (macOS) или
+4. Удалить задачу — должен появиться вопрос «Удалить…?»; «Настройки» → «Выгрузить всё в JSON» — окно сохранения файла.
+5. Журнал: `~/Library/Application Support/NET2PRJ/net2prj.log` (macOS) или
    `%APPDATA%\NET2PRJ\net2prj.log` (Windows).
 
 Без окна, с выводом в терминал (разработка):
@@ -155,6 +164,7 @@ npm run desktop
 desktop/launcher.mjs          запуск настольной версии: config.json, поиск порта, окно
 packaging/build.mjs           сборка mac/win, загрузка и проверка Node, правка PE
 packaging/node-version.txt    какая версия Node встраивается
+packaging/macos/NET2PRJ.swift родная оболочка macOS (окно WebKit, меню, Dock)
 packaging/windows/net2prj.iss сценарий Inno Setup
 packaging/icons/              иконки для .app и .exe
 packaging/make-icons.sh       иконки из public/icon.svg
