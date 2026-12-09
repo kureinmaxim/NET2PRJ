@@ -1,0 +1,14 @@
+# docker compose up -d   → http://<адрес NAS>:8080
+services:
+  net2prj:
+    build: .
+    image: net2prj:latest
+    container_name: net2prj
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Europe/Moscow
+      # SEED: "0"   # не загружать демо-проект DDS в пустую базу
