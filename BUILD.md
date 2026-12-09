@@ -1,0 +1,163 @@
+# Сборка NET2PRJ
+
+Здесь описано, как собрать установщики для macOS и Windows, образ Docker и как выпустить новую версию.
+Про то, что умеет программа и как ею пользоваться, — в [README.md](README.md).
+
+## Из чего состоит
+
+NET2PRJ — это сервер на Node.js (встроенные `node:http` и `node:sqlite`, без пакетов npm)
+и веб-интерфейс из папки `public/`. Настольная версия — тот же сервер плюс программа запуска
+[`desktop/launcher.mjs`](desktop/launcher.mjs) и официальный Node.js, вложенный в пакет.
+Пользователю ничего ставить не нужно.
+
+| Что | Где получается | Чем собирается |
+|---|---|---|
+| macOS: `NET2PRJ.app` в `.dmg` (Apple Silicon + Intel) | `dist/NET2PRJ-<версия>-macos-universal.dmg` | `node packaging/build.mjs mac` на Mac |
+| Windows: установщик | `dist/NET2PRJ-<версия>-windows-x64-setup.exe` (и `arm64`) | `build.mjs win` + Inno Setup 6 |
+| Windows: переносная версия | `dist/NET2PRJ-<версия>-windows-x64-portable.zip` | `node packaging/build.mjs win` на любой ОС |
+| Сервер для NAS | образ Docker `net2prj` | `docker compose build` |
+
+Версия задаётся в одном месте — поле `version` в [package.json](package.json). Её берут сервер
+(`/api/version`, окно «Настройки»), `Info.plist`, имена файлов и установщик Windows.
+
+## Что нужно
+
+- Node.js 22.13 или новее (для сборки; в пакет кладётся свой Node);
+- доступ к `nodejs.org` при первой сборке: архивы Node скачиваются в `packaging/.cache/`
+  и проверяются по `SHASUMS256.txt`. Какая версия Node встраивается — в
+  [packaging/node-version.txt](packaging/node-version.txt): `24` — последняя 24.x,
+  или точная, например `24.11.1`. Можно переопределить: `NODE_VERSION=24.11.1 node packaging/build.mjs …`;
+- для `.dmg` — macOS (`lipo`, `codesign`, `hdiutil` есть в системе);
+- для `setup.exe` — Windows и [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+Перед сборкой — тесты:
+
+```bash
+npm test
+```
+
+## macOS
+
+```bash
+node packaging/build.mjs mac
+```
+
+Получится `dist/NET2PRJ.app` и `dist/NET2PRJ-<версия>-macos-universal.dmg`. Внутри — Node
+для обеих архитектур, склеенный через `lipo`, поэтому пакет заметно больше, чем для одной.
+
+Ключи:
+
+- `--arch arm64` или `--arch x64` — только одна архитектура, пакет вдвое меньше;
+- `--no-dmg` — только `.app`;
+- `--system-node` — без встроенного Node: `.app` запустит Node, установленный в системе
+  (`/opt/homebrew/bin`, `/usr/local/bin`). Сборка не требует сети; удобно для проверки на своём Mac.
+
+Приложение подписано «ad-hoc» (`codesign -s -`), без сертификата Apple Developer. Поэтому
+при первом запуске скачанного `.dmg` macOS скажет, что разработчик не проверен. Откройте так:
+щелчок правой кнопкой по NET2PRJ в «Программах» → «Открыть» → «Открыть», либо
+
+```bash
+xattr -dr com.apple.quarantine /Applications/NET2PRJ.app
+```
+
+Для распространения без этого шага нужны сертификат Developer ID и нотаризация (`notarytool`) —
+в сценарий не входят.
+
+Как устроен `.app`: `Contents/MacOS/NET2PRJ` — короткий shell-сценарий; он запускает
+`Contents/Resources/node app/desktop/launcher.mjs` в фоне и сразу завершается. Поэтому повторный
+запуск из Dock или Launchpad снова откроет окно, даже если сервер уже работает.
+
+## Windows
+
+Шаг 1 — подготовить файлы и переносной ZIP (можно на Mac или Linux):
+
+```bash
+node packaging/build.mjs win --arch x64
+```
+
+Получится `dist/win-x64/NET2PRJ/` и `dist/NET2PRJ-<версия>-windows-x64-portable.zip`.
+`runtime\NET2PRJ.exe` — это официальный `node.exe`, переведённый в подсистему Windows GUI
+(одно поле в PE-заголовке), чтобы при запуске не появлялось окно консоли. Цифровая подпись
+Node от этого становится недействительной; SmartScreen может предупредить при первом запуске
+(«Подробнее» → «Выполнить в любом случае»).
+
+Шаг 2 — установщик (на Windows с Inno Setup 6):
+
+```powershell
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.2.0 /DArch=x64 packaging\windows\net2prj.iss
+```
+
+Установщик ([packaging/windows/net2prj.iss](packaging/windows/net2prj.iss)):
+
+- ставит без прав администратора в `%LOCALAPPDATA%\Programs\NET2PRJ`
+  (или для всех пользователей, если выбрать это в первом окне);
+- создаёт ярлыки в меню «Пуск» и, по желанию, на рабочем столе;
+- спрашивает режим работы и записывает `%APPDATA%\NET2PRJ\config.json`:
+  «только этот компьютер», «этот компьютер — сервер для сети» или «подключаться к общему серверу» (адрес NAS);
+- по желанию добавляет автозапуск сервера при входе в Windows;
+- при удалении не трогает данные в `%APPDATA%\NET2PRJ`.
+
+При первом запуске в режиме «сервер для сети» брандмауэр Windows спросит разрешение — разрешите
+для частных сетей.
+
+## GitHub Actions
+
+[.github/workflows/installers.yml](.github/workflows/installers.yml) собирает всё сразу:
+тесты → `.dmg` (universal) на `macos-latest` → `setup.exe` и `.zip` для x64 и arm64 на `windows-latest`.
+
+- Вручную: GitHub → Actions → «Установщики» → Run workflow. Файлы — в Artifacts запуска.
+- Выпуск версии: поднять `version` в `package.json`, закоммитить и поставить тег:
+
+```bash
+git tag v0.2.0 && git push origin main v0.2.0
+```
+
+  После сборки появится GitHub Release с `.dmg`, `setup.exe` и `.zip`.
+  `origin` отправляет и в GitHub, и в Forgejo; сборка идёт только в GitHub.
+
+## Docker (NAS)
+
+```bash
+docker compose up -d --build
+```
+
+Образ — `node:24-alpine`, данные в `./data` рядом с `compose.yaml`. Подробнее — в README.
+
+## Иконки
+
+Источник — [public/icon.svg](public/icon.svg). Готовые `icon.icns`, `icon.ico` и `icon-512.png`
+лежат в `packaging/icons/` и хранятся в git. После изменения SVG пересоберите их на Mac:
+
+```bash
+./packaging/make-icons.sh
+```
+
+Нужен `rsvg-convert` (`brew install librsvg`).
+
+## Проверка собранного пакета
+
+1. Запустить NET2PRJ. Должно открыться окно (Chrome или Edge в режиме приложения;
+   если их нет — браузер по умолчанию) с демо-проектом DDS.
+2. Запустить ещё раз — откроется второе окно к тому же серверу, второго сервера не будет.
+3. Закрыть все окна — через ~3 минуты локальный сервер остановится сам.
+4. Журнал: `~/Library/Application Support/NET2PRJ/net2prj.log` (macOS) или
+   `%APPDATA%\NET2PRJ\net2prj.log` (Windows).
+
+Без окна, с выводом в терминал (разработка):
+
+```bash
+npm run desktop
+```
+
+## Структура
+
+```
+desktop/launcher.mjs          запуск настольной версии: config.json, поиск порта, окно
+packaging/build.mjs           сборка mac/win, загрузка и проверка Node, правка PE
+packaging/node-version.txt    какая версия Node встраивается
+packaging/windows/net2prj.iss сценарий Inno Setup
+packaging/icons/              иконки для .app и .exe
+packaging/make-icons.sh       иконки из public/icon.svg
+packaging/png2ico.mjs         сборка .ico из PNG
+.github/workflows/            CI: установщики и выпуск
+```

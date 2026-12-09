@@ -2,6 +2,7 @@
 // Запуск: node server.js   (PORT, HOST, DATA_DIR, SEED=0 — переменные окружения)
 import http from 'node:http';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openRepo, HttpError } from './src/repo.js';
@@ -19,6 +20,7 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 const MAX_BODY = 10 * 1024 * 1024;
+export const APP_VERSION = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 function send(res, status, data, headers = {}) {
   const body = JSON.stringify(data);
@@ -44,10 +46,10 @@ async function readJson(req) {
 async function api(repo, req, res, url) {
   const p = url.pathname;
   const m = req.method;
-  const ok = (extra = {}) => send(res, 200, { ...repo.state(), ...extra });
+  const ok = (extra = {}) => send(res, 200, { ...repo.state(), appVersion: APP_VERSION, ...extra });
 
   if (p === '/api/state' && m === 'GET') return ok();
-  if (p === '/api/version' && m === 'GET') return send(res, 200, { version: repo.version() });
+  if (p === '/api/version' && m === 'GET') return send(res, 200, { app: 'NET2PRJ', appVersion: APP_VERSION, version: repo.version() });
   if (p === '/api/settings' && m === 'PUT') return repo.setSettings(await readJson(req)), ok();
   if (p === '/api/tasks/batch' && m === 'PUT') return repo.batchTasks(await readJson(req)), ok();
   if (p === '/api/import' && m === 'POST') return repo.importAll(await readJson(req)), ok();
@@ -83,7 +85,8 @@ async function serveStatic(req, res, url) {
 }
 
 export function createServer(repo) {
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
+    server.lastRequest = Date.now();
     try {
       const url = new URL(req.url, 'http://localhost');
       if (url.pathname.startsWith('/api/')) await api(repo, req, res, url);
@@ -95,16 +98,21 @@ export function createServer(repo) {
       else res.end();
     }
   });
+  server.lastRequest = Date.now();
+  return server;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const dataDir = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data'));
+/**
+ * Открыть базу, загрузить демо в пустую, включить ежедневные копии и запустить сервер.
+ * idleExitMs — остановиться, если столько времени не было запросов (режим настольного приложения).
+ * Возвращает {server, repo, url, port}.
+ */
+export async function startServer({ dataDir, port = 8080, host = '0.0.0.0', seed = true, idleExitMs = 0, onExit } = {}) {
   const repo = openRepo(path.join(dataDir, 'net2prj.db'));
-  if (repo.isEmpty() && process.env.SEED !== '0') {
+  if (repo.isEmpty() && seed) {
     seedDemo(repo);
     console.log('База пустая — загружен демо-проект DDS.');
   }
-
   const backup = () => {
     try {
       console.log('Резервная копия:', repo.backup(path.join(dataDir, 'backups')));
@@ -115,10 +123,35 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   backup();
   setInterval(backup, 24 * 3600 * 1000).unref();
 
-  const port = Number(process.env.PORT || 8080);
-  const host = process.env.HOST || '0.0.0.0';
-  createServer(repo).listen(port, host, () => {
-    console.log(`NET2PRJ запущен: http://${host === '0.0.0.0' ? 'localhost' : host}:${port}  (данные: ${dataDir})`);
+  const server = createServer(repo);
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, resolve);
   });
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => (repo.close(), process.exit(0)));
+  const actual = server.address().port;
+  const url = `http://${host === '0.0.0.0' || host === '::' ? 'localhost' : host}:${actual}`;
+  console.log(`NET2PRJ ${APP_VERSION} запущен: ${url}  (данные: ${dataDir})`);
+
+  const stop = (why) => {
+    console.log('Остановка:', why);
+    server.close();
+    repo.close();
+    onExit ? onExit(why) : process.exit(0);
+  };
+  if (idleExitMs > 0) {
+    setInterval(() => {
+      if (Date.now() - server.lastRequest > idleExitMs) stop('нет открытых окон');
+    }, 15000).unref();
+  }
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => stop(sig));
+  return { server, repo, url, port: actual };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await startServer({
+    dataDir: path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data')),
+    port: Number(process.env.PORT || 8080),
+    host: process.env.HOST || '0.0.0.0',
+    seed: process.env.SEED !== '0',
+  });
 }

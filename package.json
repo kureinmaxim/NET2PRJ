@@ -1,6 +1,6 @@
 {
   "name": "net2prj",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "NET2PRJ — задачи, диаграмма Ганта со связями, просрочки и загрузка сотрудников",
   "type": "module",
   "private": true,
@@ -8,6 +8,9 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/",
-    "seed": "node src/seed.js"
+    "seed": "node src/seed.js",
+    "desktop": "node desktop/launcher.mjs --console",
+    "build:mac": "node packaging/build.mjs mac",
+    "build:win": "node packaging/build.mjs win"
   }
 }

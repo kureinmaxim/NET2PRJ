@@ -908,7 +908,7 @@ function openSettings() {
         <label class="check"><button type="button" id="impBtn">Загрузить из JSON…</button><input type="file" id="impFile" accept=".json,application/json" hidden></label>
       </div>
     </div>
-    <div class="dlg-foot"><span class="spacer"></span>
+    <div class="dlg-foot"><span class="muted">NET2PRJ ${esc(S.data.appVersion || '')}</span><span class="spacer"></span>
       <button type="submit" value="cancel" formnovalidate>Отмена</button>
       <button type="submit" value="save" class="primary">Сохранить</button></div>`, async (form) => {
     const lines = form.elements.holidays.value.split(/[\s,;]+/).filter(Boolean);
@@ -1000,8 +1000,12 @@ function setSync(ok) {
   el.title = ok ? 'Связь с сервером есть' : 'Нет связи с сервером';
 }
 
+// Скрытое окно опрашивает сервер реже — но опрашивает: настольная версия
+// останавливает локальный сервер, когда запросов нет несколько минут.
+let tick = 0;
 setInterval(async () => {
-  if (document.hidden || !S.data) return;
+  tick++;
+  if (!S.data || (document.hidden && tick % 8)) return;
   try {
     const { version } = await api('GET', '/api/version');
     setSync(true);
@@ -1009,8 +1013,16 @@ setInterval(async () => {
     else if (S.today !== P.todayIso()) setState(S.data); // наступил новый день
   } catch {
     setSync(false);
+    toastOnce('Нет связи с сервером. Если это настольная версия — запустите NET2PRJ снова.');
   }
 }, 4000);
+
+let lastToast = 0;
+function toastOnce(msg) {
+  if (Date.now() - lastToast < 60000) return;
+  lastToast = Date.now();
+  toast(msg, 'error');
+}
 
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
