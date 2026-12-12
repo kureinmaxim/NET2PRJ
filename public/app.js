@@ -1,4 +1,5 @@
 // NET2PRJ — интерфейс: Гант, список задач, загрузка, сотрудники.
+import { dashboard } from './dashboard.js';
 import * as P from './plan.js';
 
 const RH = 30; // высота строки, px
@@ -24,7 +25,7 @@ const store = {
 const S = {
   data: null,
   projectId: store.get('project', null),
-  view: store.get('view', 'gantt'),
+  view: store.get('view', 'overview'),
   zoom: store.get('zoom', 'day'),
   collapsed: new Set(store.get('collapsed', [])),
   filter: { person: '', status: '', problems: false, q: '' },
@@ -140,10 +141,19 @@ function render() {
   renderTop();
   renderAlerts();
   const main = $('#main');
+  if (['overview','portfolio','engineering'].includes(S.view)) {
+    return dashboard({ S, esc, fmtFull, personChip, problemsOf, openTaskDialog, switchView, setState })(main);
+  }
   ({ gantt: renderGantt, tasks: renderTasks, load: renderLoad, people: renderPeople })[S.view](main);
 }
 
 function renderTop() {
+  const portfolio = S.view === 'portfolio';
+  $('#viewName').textContent = $(`[data-view="${S.view}"]`).textContent;
+  $('#date').textContent = fmtFull(S.today);
+  $('#alerts').hidden = !['tasks','gantt'].includes(S.view);
+  $('#project').hidden = $('#projectBtn').hidden = portfolio;
+  $('#addTask').textContent = portfolio ? '+ Проект' : '+ Задача';
   const sel = $('#project');
   sel.innerHTML = S.data.projects.length
     ? S.data.projects.map((p) => `<option value="${p.id}" ${p.id === S.projectId ? 'selected' : ''}>${esc(p.code ? `${p.code} — ${p.name}` : p.name)}</option>`).join('')
@@ -151,7 +161,7 @@ function renderTop() {
   for (const b of $$('#tabs button')) b.classList.toggle('on', b.dataset.view === S.view);
   for (const b of $$('#zoom button')) b.classList.toggle('on', b.dataset.zoom === S.zoom);
   $('#zoom').classList.toggle('hidden', !(S.view === 'gantt' || S.view === 'load'));
-  $('#addTask').disabled = !S.projectId;
+  $('#addTask').disabled = !portfolio && !S.projectId;
 }
 
 function renderAlerts() {
@@ -516,12 +526,14 @@ function bindGantt(sc, { d0, dw }) {
 function renderTasks(main) {
   if (!S.projectId) return renderGantt(main);
   const f = S.filter;
-  const filtering = f.person || f.status || f.problems || f.q;
+  const filtering = f.jobs || f.late || f.person || f.status || f.problems || f.q;
   const q = f.q.trim().toLowerCase();
   const parentName = (t) => (t.parent_id ? taskName(t.parent_id) : '');
   const rows = S.tree.filter(({ task: t }) => {
     if (!filtering) return true;
     if (isSummary(t.id)) return false;
+    if (f.late && !S.an.overdue.has(t.id)) return false;
+    if (f.jobs && t.milestone) return false;
     if (f.person && String(t.assignee_id) !== f.person) return false;
     if (f.status && t.status !== f.status) return false;
     if (f.problems && !problemsOf(t).length) return false;
@@ -552,6 +564,7 @@ function renderTasks(main) {
 
   main.innerHTML = `<div class="page">
     <div class="toolbar">
+      ${filtering ? `<button id="resetFilters">${f.late?'Просрочено':f.jobs?'Без вех':'Сбросить фильтры'} ×</button>` : ''}
       <input type="search" id="fq" placeholder="Поиск по названию и заметкам" value="${esc(f.q)}">
       <select id="fperson"><option value="">Все ответственные</option>${S.data.people.map((p) => `<option value="${p.id}" ${String(p.id) === f.person ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
       <select id="fstatus"><option value="">Все статусы</option>${Object.entries(P.STATUS).map(([k, v]) => `<option value="${k}" ${k === f.status ? 'selected' : ''}>${v}</option>`).join('')}</select>
@@ -564,6 +577,10 @@ function renderTasks(main) {
   const page = $('.page', main);
   const s = S.scroll[S.view + ':' + S.zoom];
   if (s) page.scrollTop = s.top;
+  $('#resetFilters', page)?.addEventListener('click', () => {
+    S.filter = {person:'', status:'', problems:false, q:''};
+    render();
+  });
   $('#fq', page).addEventListener('input', (e) => { f.q = e.target.value; rerenderKeepFocus('#fq'); });
   $('#fperson', page).addEventListener('change', (e) => { f.person = e.target.value; render(); });
   $('#fstatus', page).addEventListener('change', (e) => { f.status = e.target.value; render(); });
@@ -770,6 +787,11 @@ function openTaskDialog(id, preset = {}) {
       <div class="add-pred" style="margin-top:6px"><select id="predSel"></select>
         <input type="number" id="predLag" min="0" value="0" title="Задержка, рабочих дней"><button type="button" id="predAdd">Добавить</button></div></div>
     <div class="full" id="probs"></div>
+    <label>Узел / обозначение<input name="assembly" list="assemblies" maxlength="160" value="${esc(t.assembly)}"></label>
+    <datalist id="assemblies">${[...new Set(all.map(x=>x.assembly).filter(Boolean))].map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>
+    <label>Ревизия<input name="revision" maxlength="60" value="${esc(t.revision)}"></label>
+    <label>Критерий приёмки<input name="criterion" maxlength="1000" value="${esc(t.criterion)}"></label>
+    <label>Результат / протокол<input name="result" maxlength="1000" value="${esc(t.result)}"></label>
     <label class="full">Заметки<textarea name="notes">${esc(t.notes)}</textarea></label>
   </div>
   <div class="dlg-foot">
@@ -800,6 +822,7 @@ function openTaskDialog(id, preset = {}) {
     }
     const fd = new FormData(form);
     const body = { name: fd.get('name'), parent_id: fd.get('parent_id') || null, notes: fd.get('notes') };
+    for (const key of ['assembly','revision','criterion','result']) body[key] = fd.get(key);
     if (!String(body.name).trim()) { toast('Укажите название', 'error'); throw new Error('name'); }
     if (!summary) {
       Object.assign(body, {
@@ -973,7 +996,7 @@ $('#project').addEventListener('change', (e) => {
   setState(S.data);
 });
 $('#projectBtn').addEventListener('click', () => openProjectDialog(!S.projectId));
-$('#addTask').addEventListener('click', () => openTaskDialog(null));
+$('#addTask').addEventListener('click', () => S.view === 'portfolio' ? openProjectDialog(true) : openTaskDialog(null));
 $('#settingsBtn').addEventListener('click', openSettings);
 $('#alerts').addEventListener('click', (e) => {
   const go = e.target.closest('[data-go]')?.dataset.go;
@@ -996,6 +1019,7 @@ $('#main').addEventListener('click', (e) => {
 
 function setSync(ok) {
   const el = $('#sync');
+  $('#connection').textContent = ok ? 'Сервер доступен' : 'Нет связи';
   el.className = 'sync ' + (ok ? 'ok' : 'err');
   el.title = ok ? 'Связь с сервером есть' : 'Нет связи с сервером';
 }

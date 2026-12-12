@@ -98,6 +98,7 @@ const FIELDS = {
     load: int('Загрузка', 0, 1000),
     milestone: (v) => (v && v !== '0' ? 1 : 0),
     notes: text(8000),
+    assembly: text(160), revision: text(60), criterion: text(1000), result: text(1000),
     sort: (v) => Number(v) || 0,
   },
   links: {
@@ -115,7 +116,7 @@ const REQUIRED = {
 const DEFAULTS = {
   projects: { code: '', description: '' },
   people: { role: '', color: '#4f7cff', capacity: 100 },
-  tasks: { parent_id: null, assignee_id: null, progress: 0, status: 'planned', load: 100, milestone: 0, notes: '', sort: 0 },
+  tasks: { parent_id: null, assignee_id: null, progress: 0, status: 'planned', load: 100, milestone: 0, notes: '', assembly: '', revision: '', criterion: '', result: '', sort: 0 },
   links: { lag: 0 },
 };
 export const TABLES = Object.keys(FIELDS);
@@ -124,6 +125,12 @@ export function openRepo(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  const columns = db.prepare('PRAGMA table_info(tasks)').all();
+  for (const field of ['assembly', 'revision', 'criterion', 'result']) {
+    if (!columns.some(c => c.name === field)) {
+      db.exec(`ALTER TABLE tasks ADD COLUMN ${field} TEXT NOT NULL DEFAULT ''`);
+    }
+  }
 
   const getMeta = (k) => db.prepare('SELECT value FROM meta WHERE key = ?').get(k)?.value;
   const setMeta = (k, v) =>
