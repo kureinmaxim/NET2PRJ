@@ -89,6 +89,10 @@ function stageApp(dest) {
   rm(dest);
   mkdir(dest);
   for (const f of APP_FILES) fs.cpSync(path.join(ROOT, f), path.join(dest, f), { recursive: true });
+  const manifest = path.join(dest, 'package.json');
+  const packaged = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  packaged.buildDate = new Date().toISOString().slice(0, 10);
+  fs.writeFileSync(manifest, JSON.stringify(packaged, null, 2) + '\n');
 }
 
 // ---------- macOS ----------

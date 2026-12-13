@@ -11,4 +11,4 @@ services:
       - ./data:/data
     environment:
       TZ: Europe/Moscow
-      # SEED: "0"   # не загружать демо-проект DDS в пустую базу
+      # SEED: "1"   # загружать демо-проект DDS в пустую базу

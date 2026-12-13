@@ -2,7 +2,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { wouldCycle } from '../public/plan.js';
+import { kinds } from '../public/system.js';
+import { wouldCycle, orderTree } from '../public/plan.js';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -97,6 +98,8 @@ const FIELDS = {
     status: (v) => (STATUSES.includes(v) ? v : bad('Неизвестный статус')),
     load: int('Загрузка', 0, 1000),
     milestone: (v) => (v && v !== '0' ? 1 : 0),
+    kind: v => v === '' || kinds.includes(v) ? v : bad('Неизвестный тип позиции'),
+    quantity: int('Количество', 1, 9999), end_a: ref, end_b: ref, port_a: text(120), port_b: text(120),
     notes: text(8000),
     assembly: text(160), revision: text(60), criterion: text(1000), result: text(1000),
     sort: (v) => Number(v) || 0,
@@ -116,7 +119,7 @@ const REQUIRED = {
 const DEFAULTS = {
   projects: { code: '', description: '' },
   people: { role: '', color: '#4f7cff', capacity: 100 },
-  tasks: { parent_id: null, assignee_id: null, progress: 0, status: 'planned', load: 100, milestone: 0, notes: '', assembly: '', revision: '', criterion: '', result: '', sort: 0 },
+  tasks: { parent_id: null, assignee_id: null, progress: 0, status: 'planned', load: 100, milestone: 0, kind: '', quantity: 1, end_a: null, end_b: null, port_a: '', port_b: '', notes: '', assembly: '', revision: '', criterion: '', result: '', sort: 0 },
   links: { lag: 0 },
 };
 export const TABLES = Object.keys(FIELDS);
@@ -126,9 +129,14 @@ export function openRepo(file) {
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
   const columns = db.prepare('PRAGMA table_info(tasks)').all();
-  for (const field of ['assembly', 'revision', 'criterion', 'result']) {
+  const definitions = {
+    quantity: 'INTEGER NOT NULL DEFAULT 1',
+    end_a: 'INTEGER REFERENCES tasks(id) ON DELETE SET NULL',
+    end_b: 'INTEGER REFERENCES tasks(id) ON DELETE SET NULL'
+  };
+  for (const field of ['assembly', 'revision', 'criterion', 'result','kind','quantity','port_a','port_b','end_a','end_b']) {
     if (!columns.some(c => c.name === field)) {
-      db.exec(`ALTER TABLE tasks ADD COLUMN ${field} TEXT NOT NULL DEFAULT ''`);
+      db.exec(`ALTER TABLE tasks ADD COLUMN ${field} ${definitions[field] ?? "TEXT NOT NULL DEFAULT ''"}`);
     }
   }
 
@@ -178,6 +186,10 @@ export function openRepo(file) {
       if (r.start > r.finish) bad('Окончание раньше начала');
       if (!row('projects', r.project_id)) bad('Проект не найден');
       if (r.assignee_id != null && !row('people', r.assignee_id)) bad('Сотрудник не найден');
+      for (const end of [r.end_a,r.end_b]) {
+        if (end != null && (end === r.id || row('tasks', end)?.project_id !== r.project_id)) bad('Недопустимый конец кабеля');
+      }
+      if (r.end_a != null && r.end_a === r.end_b) bad('Выберите два разных узла');
       if (r.parent_id != null) {
         const p = row('tasks', r.parent_id);
         if (!p) bad('Этап не найден');
@@ -243,6 +255,14 @@ export function openRepo(file) {
       tx(() => {
         if (!row(table, rid)) throw new HttpError(404, 'Запись не найдена');
         db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(rid);
+        if (table==='projects' && getMeta('demo:'+rid)) {
+          for (const p of JSON.parse(getMeta('demo:'+rid))) {
+            if (JSON.stringify(row('people',p.id))===JSON.stringify(p)) {
+              db.prepare('DELETE FROM people WHERE id=? AND NOT EXISTS (SELECT 1 FROM tasks WHERE assignee_id=?)').run(p.id,p.id);
+            }
+          }
+          db.prepare('DELETE FROM meta WHERE key=?').run('demo:'+rid);
+        }
       }),
 
     /** Несколько изменений задач одной транзакцией: [{id, ...поля}]. */
@@ -260,6 +280,38 @@ export function openRepo(file) {
       tx(() => setMeta('holidays', JSON.stringify(clean)));
     },
 
+    // Вставляем отдельный проект целиком. Внешние номера никогда не используются как ключи базы.
+    addProject(data, demo = false) {
+      if (data?.app !== 'NET2PRJ-project' || data.format !== 1 ||
+          !['tasks','links','people'].every(k => Array.isArray(data[k]) && data[k].every(x=>x && typeof x==='object'))) {
+        bad('Выберите файл одного проекта NET2PRJ');
+      }
+      return tx(() => {
+        const pid = insertRow('projects',data.project);
+        const people = new Map(), tasks = new Map();
+        const present = all('people');
+        const lookup = (map,k) => k == null ? null : map.get(k) ?? bad('Неверная ссылка в файле проекта');
+        for (const p of data.people) {
+          if (!Number.isSafeInteger(p.id) || people.has(p.id)) bad('Неверные номера сотрудников');
+          const match = !demo && present.find(x=>x.name===p.name && x.role===p.role && x.color===p.color && x.capacity===p.capacity && ![...people.values()].includes(x.id));
+          people.set(p.id,match ? match.id : insertRow('people',p));
+        }
+        const ordered = orderTree(data.tasks);
+        if (ordered.length!==data.tasks.length) bad('Цикл или повтор в структуре проекта');
+        for (const {task:t} of ordered) {
+          if (!Number.isSafeInteger(t.id)) bad('Нет номера задачи');
+          tasks.set(t.id,insertRow('tasks',{...t,project_id:pid,parent_id:lookup(tasks,t.parent_id),
+            assignee_id:lookup(people,t.assignee_id),end_a:null,end_b:null}));
+        }
+        for (const t of data.tasks) if(t.end_a!=null || t.end_b!=null) {
+          updateRow('tasks',tasks.get(t.id),{end_a:lookup(tasks,t.end_a),end_b:lookup(tasks,t.end_b)});
+        }
+        for (const l of data.links) insertRow('links',{...l,from_id:lookup(tasks,l.from_id),to_id:lookup(tasks,l.to_id)});
+        if (demo) setMeta('demo:'+pid,JSON.stringify([...people.values()].map(id=>row('people',id))));
+        return pid;
+      });
+    },
+
     exportAll() {
       const { version: _v, ...data } = this.state();
       return { app: 'NET2PRJ', format: 1, exported: new Date().toISOString(), ...data };
@@ -270,6 +322,7 @@ export function openRepo(file) {
       for (const t of TABLES) if (!Array.isArray(data[t])) bad(`В файле нет раздела ${t}`);
       tx(() => {
         db.exec('PRAGMA defer_foreign_keys = ON');
+        db.exec("DELETE FROM meta WHERE key LIKE 'demo:%'");
         for (const t of ['links', 'tasks', 'people', 'projects']) db.exec(`DELETE FROM ${t}`);
         for (const table of ['projects', 'people', 'tasks', 'links']) {
           const cols = Object.keys(FIELDS[table]);

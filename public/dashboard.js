@@ -37,11 +37,12 @@ export function dashboard({ S, esc, fmtFull, personChip, problemsOf, openTaskDia
 
   function timeline() {
     const { start, end } = stats;
+    const rootRack = S.tree[0]?.task.kind==='Стойка' && S.tree.filter(x=>!x.depth).length===1 && S.tree.length>1;
     const pos = day => 100*(day-start)/(end-start+1);
     const ticks = Array.from({length:4}, (_,i) => fmtFull(Math.round(start+(end-start)*i/3)));
     return `<section>${heading('План по этапам',go('gantt','Открыть Гант'))}
       <div class="road"><div class="axis">${ticks.map(x=>`<span>${x}</span>`).join('')}</div>
-      ${S.tree.filter(r=>!r.depth).map(({task:t})=>{
+      ${S.tree.filter(r=>r.depth===(rootRack?1:0)).map(({task:t})=>{
         const e = S.an.eff.get(t.id);
         return `<div class="lane">${edit(t)}<div class="track">
           <div class="span" title="${fmtFull(e.start)} — ${fmtFull(e.finish)}" style="left:${pos(e.start)}%;width:${pos(e.finish+1)-pos(e.start)}%">

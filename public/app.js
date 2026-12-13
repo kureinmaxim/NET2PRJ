@@ -1,4 +1,7 @@
 // NET2PRJ — интерфейс: Гант, список задач, загрузка, сотрудники.
+import { applyFont, fontPercent, restoreWindow } from './display.js';
+import { tools } from './assistant.js';
+import { kinds, cables } from './system.js';
 import { dashboard } from './dashboard.js';
 import * as P from './plan.js';
 
@@ -22,6 +25,10 @@ const store = {
   set: (k, v) => localStorage.setItem('net2prj.' + k, JSON.stringify(v)),
 };
 
+let fontSize = fontPercent(store.get('fontSize', 100));
+applyFont(fontSize);
+restoreWindow(window, store);
+
 const S = {
   data: null,
   projectId: store.get('project', null),
@@ -32,6 +39,13 @@ const S = {
   scroll: {},
   drag: null,
   selected: null,
+};
+
+const assistant = tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog});
+assistant.actions.remove = async () => {
+  const p = S.projects.get(S.projectId);
+  if (!p || !confirm(`Удалить проект «${p.name}» и все его задачи (${S.ptasks.length})? Для восстановления сначала сохраните проект в файл.`)) return;
+  await mutate('DELETE', '/api/projects/'+p.id).catch(()=>{});
 };
 
 // ---------------- сервер ----------------
@@ -141,6 +155,8 @@ function render() {
   renderTop();
   renderAlerts();
   const main = $('#main');
+  if (!S.projectId && !['people','load'].includes(S.view)) return assistant.home(main);
+  if (S.view === 'network') return assistant.network(main);
   if (['overview','portfolio','engineering'].includes(S.view)) {
     return dashboard({ S, esc, fmtFull, personChip, problemsOf, openTaskDialog, switchView, setState })(main);
   }
@@ -149,7 +165,13 @@ function render() {
 
 function renderTop() {
   const portfolio = S.view === 'portfolio';
+  const badge = $('.versionBadge');
+  badge.textContent = 'v' + S.data.appVersion;
+  badge.hidden = !S.data.appVersion;
+  document.title = S.data.appVersion ? 'NET2PRJ · ' + badge.textContent : 'NET2PRJ';
   $('#viewName').textContent = $(`[data-view="${S.view}"]`).textContent;
+  $('#projectTools').hidden = !S.projectId;
+  for (const op of ['remove','save']) $(`#projectTools [data-op="${op}"]`).hidden = portfolio;
   $('#date').textContent = fmtFull(S.today);
   $('#alerts').hidden = !['tasks','gantt'].includes(S.view);
   $('#project').hidden = $('#projectBtn').hidden = portfolio;
@@ -744,7 +766,7 @@ function openTaskDialog(id, preset = {}) {
   const existing = id != null ? S.byId.get(id) : null;
   const projectId = existing?.project_id ?? S.projectId;
   const t = existing ?? {
-    name: '', project_id: projectId, parent_id: preset.parent_id ?? null, assignee_id: null,
+    kind:preset.kind||'', name: '', project_id: projectId, parent_id: preset.parent_id ?? null, assignee_id: null,
     start: S.today, finish: P.fromDay(P.finishFor(P.toDay(S.today), 5, S.cal)),
     progress: 0, status: 'planned', load: 100, milestone: 0, notes: '',
   };
@@ -768,6 +790,10 @@ function openTaskDialog(id, preset = {}) {
   const removed = [];
   const predCandidates = () => tree.filter((r) => r.task.id !== existing?.id && !desc.has(r.task.id) && !ancestors.has(r.task.id) && !preds.some((p) => p.from_id === r.task.id));
 
+  const ends = side => `<label>${side==='a'?'Откуда':'Куда'}<select name="end_${side}"><option value="">Не указан</option>${tree
+    .filter(r=>r.task.id!==existing?.id && r.task.kind && !cables.includes(r.task.kind))
+    .map(r=>`<option value="${r.task.id}" ${r.task.id===t['end_'+side]?'selected':''}>${r.wbs} ${esc(r.task.name)}</option>`).join('')}</select></label>
+    <label>Разъём ${side==='a'?'А':'Б'}<input name="port_${side}" maxlength="120" value="${esc(t['port_'+side])}"></label>`;
   const html = `<div class="dlg-head">${existing ? (summary ? 'Этап' : t.milestone ? 'Веха' : 'Задача') : 'Новая задача'}</div>
   <div class="dlg-body">
     <label class="full">Название<input name="name" value="${esc(t.name)}" required autofocus></label>
@@ -782,11 +808,14 @@ function openTaskDialog(id, preset = {}) {
     <label>Готовность, %<input type="number" name="progress" min="0" max="100" step="5" value="${t.progress}"></label>
     <label>Загрузка ответственного, %<input type="number" name="load" min="0" max="1000" step="10" value="${t.load}" title="Какую долю рабочего дня задача занимает у ответственного"></label>
     <div></div>`}
-    <div class="full"><div class="muted" style="font-size:12px;margin-bottom:4px">Предшественники (связь «окончание → начало»)</div>
+    <div class="full"><div class="muted" style="font-size:calc(12px * var(--font-scale, 1));margin-bottom:4px">Предшественники (связь «окончание → начало»)</div>
       <div class="preds" id="preds"></div>
       <div class="add-pred" style="margin-top:6px"><select id="predSel"></select>
         <input type="number" id="predLag" min="0" value="0" title="Задержка, рабочих дней"><button type="button" id="predAdd">Добавить</button></div></div>
     <div class="full" id="probs"></div>
+    <label>Тип позиции<select name="kind"><option value="">Обычная работа</option>${kinds.map(k=>`<option ${t.kind===k?'selected':''}>${k}</option>`).join('')}</select></label>
+    <label>Количество, шт.<input name="quantity" type="number" min="1" max="9999" value="${t.quantity||1}"></label>
+    <div class="full cableEnds" hidden>${ends('a')}${ends('b')}</div>
     <label>Узел / обозначение<input name="assembly" list="assemblies" maxlength="160" value="${esc(t.assembly)}"></label>
     <datalist id="assemblies">${[...new Set(all.map(x=>x.assembly).filter(Boolean))].map(x=>`<option value="${esc(x)}"></option>`).join('')}</datalist>
     <label>Ревизия<input name="revision" maxlength="60" value="${esc(t.revision)}"></label>
@@ -822,6 +851,9 @@ function openTaskDialog(id, preset = {}) {
     }
     const fd = new FormData(form);
     const body = { name: fd.get('name'), parent_id: fd.get('parent_id') || null, notes: fd.get('notes') };
+    body.kind=fd.get('kind');
+    body.quantity=fd.get('quantity');
+    for(const key of ['end_a','end_b','port_a','port_b']) body[key]=cables.includes(body.kind)?fd.get(key):null;
     for (const key of ['assembly','revision','criterion','result']) body[key] = fd.get(key);
     if (!String(body.name).trim()) { toast('Укажите название', 'error'); throw new Error('name'); }
     if (!summary) {
@@ -859,8 +891,11 @@ function openTaskDialog(id, preset = {}) {
       if (l.id) removed.push(l);
       drawPreds(form);
     });
-    if (summary) return;
     const f = form.elements;
+    const showEnds=()=>{ $('.cableEnds',form).hidden=!cables.includes(f.kind.value); };
+    f.kind.onchange=showEnds;
+    showEnds();
+    if (summary) return;
     const syncDur = () => {
       if (!f.start.value || !f.finish.value) return;
       f.dur.value = Math.max(1, P.countWorkdays(P.toDay(f.start.value), P.toDay(f.finish.value), S.cal));
@@ -922,6 +957,13 @@ function openSettings() {
   const hol = (S.data.holidays || []).map(fmtFull).join('\n');
   openDialog(`<div class="dlg-head">Настройки</div>
     <div class="dlg-body">
+      <div class="full textSettings">
+        <label for="textScale">Размер текста на этом устройстве</label>
+        <output for="textScale" id="textValue">${fontSize}%</output>
+        <button type="button" id="resetText">Сбросить</button>
+        <input id="textScale" type="range" min="85" max="140" step="5" value="${fontSize}">
+        <div class="note" id="textHint">Сохраняется сразу, только на этом устройстве.</div>
+      </div>
       <label class="full">Нерабочие праздничные дни (по одному в строке, ДД.ММ.ГГГГ). Субботы и воскресенья учитываются сами.
         <textarea name="holidays" style="min-height:150px;font-family:ui-monospace,monospace">${esc(hol)}</textarea></label>
       <div class="full note">Данные хранятся на сервере в одном файле <code>data/net2prj.db</code>; раз в сутки делается копия в <code>data/backups/</code>.
@@ -931,9 +973,10 @@ function openSettings() {
         <label class="check"><button type="button" id="impBtn">Загрузить из JSON…</button><input type="file" id="impFile" accept=".json,application/json" hidden></label>
       </div>
     </div>
-    <div class="dlg-foot"><span class="muted">NET2PRJ ${esc(S.data.appVersion || '')}</span><span class="spacer"></span>
+    <div class="dlg-foot"><button type="button" class="versionBadge" aria-haspopup="dialog" aria-controls="about" lang="en" title="About NET2PRJ">NET2PRJ v${esc(S.data.appVersion)}</button><span class="spacer"></span>
       <button type="submit" value="cancel" formnovalidate>Отмена</button>
       <button type="submit" value="save" class="primary">Сохранить</button></div>`, async (form) => {
+    if (form.elements.holidays.value === hol) return;
     const lines = form.elements.holidays.value.split(/[\s,;]+/).filter(Boolean);
     const out = [];
     for (const s of lines) {
@@ -944,6 +987,17 @@ function openSettings() {
     }
     await mutate('PUT', '/api/settings', { holidays: out });
   }, (form) => {
+    const scale = $('#textScale', form);
+    const setFont = value => {
+      fontSize = fontPercent(value);
+      scale.value = fontSize;
+      $('#textValue', form).textContent = fontSize + '%';
+      applyFont(fontSize);
+      try { store.set('fontSize', fontSize); }
+      catch { $('#textHint', form).textContent = 'Не удалось сохранить размер текста на этом устройстве.'; }
+    };
+    scale.oninput = () => setFont(scale.valueAsNumber);
+    $('#resetText', form).onclick = () => setFont(100);
     $('#impBtn', form).addEventListener('click', () => $('#impFile', form).click());
     $('#impFile', form).addEventListener('change', async (e) => {
       const file = e.target.files[0];
@@ -998,6 +1052,16 @@ $('#project').addEventListener('change', (e) => {
 $('#projectBtn').addEventListener('click', () => openProjectDialog(!S.projectId));
 $('#addTask').addEventListener('click', () => S.view === 'portfolio' ? openProjectDialog(true) : openTaskDialog(null));
 $('#settingsBtn').addEventListener('click', openSettings);
+document.addEventListener('click', e => {
+  if (!e.target.closest('.versionBadge')) return;
+  const { appVersion, buildDate } = S.data;
+  $('#aboutVersion').textContent = 'Version ' + appVersion;
+  $('#buildLabel').hidden = $('#buildDate').hidden = !buildDate;
+  $('#buildDate').textContent = buildDate ? new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'
+  }).format(new Date(buildDate)) : '';
+  $('#about').showModal();
+});
 $('#alerts').addEventListener('click', (e) => {
   const go = e.target.closest('[data-go]')?.dataset.go;
   if (go === 'problems') { S.filter = { person: '', status: '', problems: true, q: '' }; switchView('tasks'); }
@@ -1033,7 +1097,7 @@ setInterval(async () => {
   try {
     const { version } = await api('GET', '/api/version');
     setSync(true);
-    if (version !== S.data.version && !S.drag && !$('#dlg').open) await load();
+    if (version !== S.data.version && !S.drag && !$('#dlg').open && !$('#wizard').open) await load();
     else if (S.today !== P.todayIso()) setState(S.data); // наступил новый день
   } catch {
     setSync(false);

@@ -16,6 +16,8 @@ private final class Buffer: @unchecked Sendable {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate
 {
+    private let frameName = "NET2PRJ.main"
+    private let zoomKey = "NET2PRJ.pageZoom"
     private var window: NSWindow!
     private var webView: WKWebView!
     private var serverURL: URL?
@@ -128,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         config.websiteDataStore = .default()
         config.applicationNameForUserAgent = "NET2PRJ-macOS"
         webView = WKWebView(frame: .zero, configuration: config)
+        restoreZoom()
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsMagnification = true
@@ -142,10 +145,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         window.tabbingMode = .disallowed
         window.contentView = webView
         window.delegate = self
-        window.center()
-        window.setFrameAutosaveName("NET2PRJ.main")
+        if !window.setFrameUsingName(frameName) { window.center() }
+        window.setFrameAutosaveName(frameName)
         window.makeKeyAndOrderFront(nil)
     }
+
+    private func saveWindow() {
+        guard let window = window, !window.isMiniaturized,
+              !window.styleMask.contains(.fullScreen) else { return }
+        window.saveFrame(usingName: frameName)
+    }
+
+    func windowWillClose(_ notification: Notification) { saveWindow() }
+    func applicationWillTerminate(_ notification: Notification) { saveWindow() }
 
     private func showMessage(_ title: String, detail: String, error: Bool = false) {
         let esc = { (s: String) in
@@ -241,9 +253,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
-    @objc private func zoomIn() { webView.pageZoom = min(webView.pageZoom + 0.1, 3) }
-    @objc private func zoomOut() { webView.pageZoom = max(webView.pageZoom - 0.1, 0.5) }
-    @objc private func zoomReset() { webView.pageZoom = 1 }
+    private func restoreZoom() {
+        let scale = UserDefaults.standard.double(forKey: zoomKey)
+        webView.pageZoom = (0.5...3.0).contains(scale) ? CGFloat(scale) : 1
+    }
+
+    private func changeZoom(_ scale: CGFloat) {
+        let value = min(max((scale * 10).rounded() / 10, 0.5), 3)
+        webView.pageZoom = value
+        UserDefaults.standard.set(Double(value), forKey: zoomKey)
+    }
+
+    @objc private func zoomIn() { changeZoom(webView.pageZoom + 0.1) }
+    @objc private func zoomOut() { changeZoom(webView.pageZoom - 0.1) }
+    @objc private func zoomReset() { changeZoom(1) }
 
     @objc private func openDataFolder() {
         try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
@@ -258,7 +281,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
     // MARK: - навигация
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if webView.url?.scheme?.hasPrefix("http") == true { retried = false }
+        if webView.url?.scheme?.hasPrefix("http") == true {
+            restoreZoom()
+            retried = false
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

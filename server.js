@@ -1,5 +1,5 @@
 // NET2PRJ — сервер: API на встроенном node:http + статика из public/.
-// Запуск: node server.js   (PORT, HOST, DATA_DIR, SEED=0 — переменные окружения)
+// Запуск: node server.js   (PORT, HOST, DATA_DIR, SEED=1 — переменные окружения)
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -20,7 +20,8 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 const MAX_BODY = 10 * 1024 * 1024;
-export const APP_VERSION = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const manifest = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+export const APP_VERSION = manifest.version;
 
 function send(res, status, data, headers = {}) {
   const body = JSON.stringify(data);
@@ -46,12 +47,22 @@ async function readJson(req) {
 async function api(repo, req, res, url) {
   const p = url.pathname;
   const m = req.method;
-  const ok = (extra = {}) => send(res, 200, { ...repo.state(), appVersion: APP_VERSION, ...extra });
+  const ok = (extra = {}) => send(res, 200, { ...repo.state(), appVersion: APP_VERSION, buildDate: manifest.buildDate ?? null, ...extra });
 
   if (p === '/api/state' && m === 'GET') return ok();
   if (p === '/api/version' && m === 'GET') return send(res, 200, { app: 'NET2PRJ', appVersion: APP_VERSION, version: repo.version() });
   if (p === '/api/settings' && m === 'PUT') return repo.setSettings(await readJson(req)), ok();
   if (p === '/api/tasks/batch' && m === 'PUT') return repo.batchTasks(await readJson(req)), ok();
+  if (p === '/api/project-file' && m === 'POST') return ok({ created: repo.addProject(await readJson(req)) });
+  if (p === '/api/demo' && m === 'POST') {
+    const temp = openRepo(':memory:');
+    try {
+      seedDemo(temp);
+      const {projects,people,tasks,links} = temp.state();
+      const project = {...projects[0],name:'Учебный пример · '+projects[0].name};
+      return ok({created:repo.addProject({app:'NET2PRJ-project',format:1,project,people,tasks,links},true)});
+    } finally { temp.close(); }
+  }
   if (p === '/api/import' && m === 'POST') return repo.importAll(await readJson(req)), ok();
   if (p === '/api/export' && m === 'GET') {
     const name = `net2prj-${new Date().toISOString().slice(0, 10)}.json`;
@@ -107,7 +118,7 @@ export function createServer(repo) {
  * idleExitMs — остановиться, если столько времени не было запросов (режим настольного приложения).
  * Возвращает {server, repo, url, port}.
  */
-export async function startServer({ dataDir, port = 8080, host = '0.0.0.0', seed = true, idleExitMs = 0, onExit } = {}) {
+export async function startServer({ dataDir, port = 8080, host = '0.0.0.0', seed = false, idleExitMs = 0, onExit } = {}) {
   const repo = openRepo(path.join(dataDir, 'net2prj.db'));
   if (repo.isEmpty() && seed) {
     seedDemo(repo);
@@ -152,6 +163,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     dataDir: path.resolve(process.env.DATA_DIR || path.join(ROOT, 'data')),
     port: Number(process.env.PORT || 8080),
     host: process.env.HOST || '0.0.0.0',
-    seed: process.env.SEED !== '0',
+    seed: process.env.SEED === '1',
   });
 }

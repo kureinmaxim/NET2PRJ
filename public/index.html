@@ -18,6 +18,7 @@
 <small>Проект</small>
       <button data-view="overview"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Обзор проекта</button>
 
+      <button data-view="network"><svg viewBox="0 0 24 24"><path d="M2 9h6v6H2z M16 3h6v6h-6z M16 15h6v6h-6z M8 12h4 V6h4 M12 12v6h4"/></svg>Сетевой график</button>
       <button data-view="gantt"><svg viewBox="0 0 24 24"><path d="M3 3v18h18 M7 6h7v2H7z M10 12h9v2h-9z M15 18h6"/></svg>Диаграмма Ганта</button>
 
       <button data-view="tasks"><svg viewBox="0 0 24 24"><path d="M9 6h12 M9 12h12 M9 18h12 M2 5l2 2 3-4 M2 11l2 2 3-4 M2 17l2 2 3-4"/></svg>Задачи</button>
@@ -44,10 +45,35 @@
       <button data-zoom="month">Месяцы</button>
     </div>
     <button id="addTask" class="primary">+ Задача</button>
+    <button class="versionBadge" lang="en" aria-haspopup="dialog" aria-controls="about" title="About NET2PRJ" hidden></button>
   </header>
+  <div id="projectTools">
+    <button data-op="wizard">＋ Новый комплекс</button>
+    <button data-op="open">Открыть файл</button>
+    <button data-op="save">Сохранить проект</button>
+    <button data-op="demo">Загрузить учебный DDS</button>
+    <button data-op="remove">Удалить проект</button>
+    <input id="projectFile" type="file" accept=".json,application/json" hidden>
+  </div>
   <div id="alerts" class="alerts"></div>
   <main id="main"></main>
   </div>
+  <dialog id="about" lang="en" aria-labelledby="aboutTitle">
+    <form method="dialog">
+      <div class="aboutTitle">
+        <img src="/icon.svg" width="44" height="44" alt="">
+        <div><h2 id="aboutTitle">About NET2PRJ</h2><span id="aboutVersion"></span></div>
+      </div>
+      <p>Project planning for electronic systems development.</p>
+      <dl>
+        <dt>Developer</dt><dd>Kurein MN</dd>
+        <dt id="buildLabel">Build date</dt><dd id="buildDate"></dd>
+        <dt>GitHub</dt><dd><a href="https://github.com/kureinmaxim/NET2PRJ" target="_blank" rel="noopener noreferrer">kureinmaxim/NET2PRJ ↗</a></dd>
+      </dl>
+      <button class="primary" autofocus>Close</button>
+    </form>
+  </dialog>
+  <dialog id="wizard" aria-label="Новый комплекс"></dialog>
   <dialog id="dlg"></dialog>
   <div id="tip" class="tip" hidden></div>
   <div id="toast" class="toast"></div>

@@ -41,3 +41,47 @@ test('node.exe переводится в подсистему GUI', () => {
   assert.equal(buf.readUInt16LE(0x80 + 24 + 68), 2);
   assert.throws(() => patchSubsystemGui(Buffer.alloc(0x200)), /PE/);
 });
+
+import { windowsAppArgs } from '../desktop/launcher.mjs';
+import { fontPercent, restoreWindow } from '../public/display.js';
+
+test('Windows использует локальный профиль приложения независимо от адреса базы',()=>{
+  const env = {LOCALAPPDATA:'C:\\User Files\\Local', APPDATA:'D:\\Roaming'};
+  const args = windowsAppArgs('http://nas:8080', 'C:\\Edge\\msedge.exe', env);
+  assert.equal(args[0],'--user-data-dir=C:\\User Files\\Local\\NET2PRJ\\Browser\\msedge');
+  assert.equal(args.at(-1),'--app=http://nas:8080/#net2prj-window');
+  assert.equal(windowsAppArgs('http://localhost:8080','msedge.exe',env)[0],args[0]);
+  assert.notEqual(windowsAppArgs('http://nas:8080','chrome.exe',env)[0],args[0]);
+});
+
+test('нормальный размер восстанавливается после закрытия, обычная вкладка не меняется',()=>{
+  const store=new Map();
+  const events={};
+  const calls=[];
+  const win={
+    location:{hash:'#net2prj-window'},screen:{availWidth:1600,availHeight:960},
+    outerWidth:1150,outerHeight:740,document:{},
+    resizeTo:(...args)=>calls.push(args),addEventListener:(k,fn)=>{events[k]=fn;}
+  };
+  win.top=win;
+  restoreWindow(win,store);
+  events.pagehide();
+  win.outerWidth=1600; win.outerHeight=960;
+  events.pagehide();
+  restoreWindow(win,store);
+  win.outerWidth=800; win.outerHeight=600;
+  win.location.hash='';
+  restoreWindow(win,store);
+  win.location.hash='#net2prj-window';
+  win.screen.availWidth=1024;
+  restoreWindow(win,store);
+  assert.deepEqual(calls,[]);
+  win.screen.availWidth=1600;
+  restoreWindow(win,store);
+  assert.deepEqual(calls,[[1150,740]]);
+});
+
+test('выбор размера шрифта и восстановление после повреждённой настройки',()=>{
+  for (const n of [85,100,115,140]) assert.equal(fontPercent(n),n);
+  for (const n of [0,null,'125',151,Infinity,99]) assert.equal(fontPercent(n),100);
+});

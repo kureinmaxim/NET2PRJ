@@ -98,6 +98,17 @@ function detached(cmd, args) {
   child.unref();
 }
 
+// Отдельный постоянный профиль Chromium хранит границы окна и масштаб сайта
+// локально, даже если NET2PRJ подключён к сетевому серверу.
+export function windowsAppArgs(url, exe, env = process.env, home = os.homedir()) {
+  const local = env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local');
+  const browser = path.win32.basename(exe, '.exe').toLowerCase();
+  const profile = path.win32.join(local, APP, 'Browser', browser);
+  const target = new URL(url);
+  if (!target.hash) target.hash = 'net2prj-window';
+  return [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', `--app=${target.href}`];
+}
+
 /** Открыть адрес как отдельное окно приложения (Edge/Chrome --app) или в браузере по умолчанию. */
 export function openWindow(url, browser = 'auto') {
   console.log('Открываю окно:', url);
@@ -114,7 +125,8 @@ export function openWindow(url, browser = 'auto') {
       path.join(env.ProgramFiles || 'C:\\Program Files', 'Google\\Chrome\\Application\\chrome.exe'),
     ];
     const exe = useApp && candidates.find(exists);
-    if (exe) return detached(exe, [`--app=${url}`]);
+    if (exe) return detached(exe, /^(msedge|chrome|chromium)\.exe$/i.test(path.basename(exe))
+      ? windowsAppArgs(url, exe) : [`--app=${url}`]);
     return detached('rundll32.exe', ['url.dll,FileProtocolHandler', url]);
   }
 
