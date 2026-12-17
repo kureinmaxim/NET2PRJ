@@ -1,6 +1,6 @@
 // Сборка настольных пакетов NET2PRJ со встроенным Node.js.
 //
-//   node packaging/build.mjs mac  [--arch universal|arm64|x64] [--system-node] [--no-dmg] [--browser-window]
+//   node packaging/build.mjs mac  [--arch universal|arm64|x64] [--system-node] [--no-dmg] [--browser-window] [--force]
 //   node packaging/build.mjs win  [--arch x64|arm64] [--force]   (готовый ZIP той же версии без --force не заменяется)
 //
 // mac → dist/NET2PRJ.app и dist/NET2PRJ-<версия>-macos-<arch>.dmg   (только на macOS)
@@ -144,6 +144,9 @@ async function buildMac() {
   if (process.platform !== 'darwin') throw new Error('Пакет для macOS собирается только на macOS');
   const arch = opt('arch', 'universal');
   const systemNode = flag('system-node');
+  const label = systemNode ? 'system-node' : arch;
+  const dmg = path.join(DIST, `NET2PRJ-${VERSION}-macos-${label}.dmg`);
+  if (!flag('no-dmg') && fs.existsSync(dmg) && !flag('force')) throw new Error(`${path.relative(ROOT, dmg)} уже есть. Поднимите версию или добавьте --force`);
   const app = path.join(DIST, 'NET2PRJ.app');
   rm(app);
   const C = path.join(app, 'Contents');
@@ -172,9 +175,7 @@ async function buildMac() {
   fs.copyFileSync(path.join(PKG, 'icons', 'icon.icns'), path.join(C, 'Resources', 'AppIcon.icns'));
   stageApp(path.join(C, 'Resources', 'app'));
 
-  let label = arch;
   if (systemNode) {
-    label = 'system-node';
     log('Без встроенного Node — будет использован Node.js, установленный в системе');
   } else {
     const version = await resolveNodeVersion();
@@ -199,7 +200,6 @@ async function buildMac() {
   mkdir(stage);
   run('cp', ['-R', app, stage]);
   fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
-  const dmg = path.join(DIST, `NET2PRJ-${VERSION}-macos-${label}.dmg`);
   rm(dmg);
   run('hdiutil', ['create', '-volname', 'NET2PRJ', '-srcfolder', stage, '-ov', '-format', 'UDZO', dmg]);
   rm(stage);

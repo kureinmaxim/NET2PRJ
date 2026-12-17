@@ -141,21 +141,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         window.title = "NET2PRJ"
-        window.minSize = NSSize(width: 760, height: 480)
+        window.minSize = NSSize(width: 420, height: 480)
         window.tabbingMode = .disallowed
         window.contentView = webView
         window.delegate = self
-        if !window.setFrameUsingName(frameName) { window.center() }
-        window.setFrameAutosaveName(frameName)
+        if !window.setFrameUsingName(frameName, force: true) { window.center() }
+        keepOnScreen()
         window.makeKeyAndOrderFront(nil)
     }
 
+    /// Монитор могли отключить или уменьшить: окно целиком остаётся на доступном экране.
+    private func keepOnScreen() {
+        let old = window.frame
+        let overlap = { (s: NSScreen) -> CGFloat in
+            let r = s.visibleFrame.intersection(old)
+            return r.isNull ? 0 : r.width * r.height
+        }
+        guard let best = NSScreen.screens.max(by: { overlap($0) < overlap($1) }) else { return }
+        let area = (overlap(best) > 0 ? best : NSScreen.main ?? best).visibleFrame
+        var f = old
+        f.size.width = min(max(f.width, window.minSize.width), area.width)
+        f.size.height = min(max(f.height, window.minSize.height), area.height)
+        f.origin.x = min(max(f.minX, area.minX), area.maxX - f.width)
+        f.origin.y = min(max(f.minY, area.minY), area.maxY - f.height)
+        if f != old { window.setFrame(f, display: false) }
+    }
+
+    /// Запоминается только обычное окно: не свёрнутое, не развёрнутое и не полноэкранное.
     private func saveWindow() {
-        guard let window = window, !window.isMiniaturized,
+        guard let window = window, window.isVisible, !window.isMiniaturized, !window.isZoomed,
               !window.styleMask.contains(.fullScreen) else { return }
         window.saveFrame(usingName: frameName)
     }
 
+    func windowDidEndLiveResize(_ notification: Notification) { saveWindow() }
+    func windowDidMove(_ notification: Notification) { saveWindow() }
+    func windowWillMiniaturize(_ notification: Notification) { saveWindow() }
     func windowWillClose(_ notification: Notification) { saveWindow() }
     func applicationWillTerminate(_ notification: Notification) { saveWindow() }
 
