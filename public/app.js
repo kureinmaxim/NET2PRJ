@@ -5,7 +5,6 @@ import { kinds, cables } from './system.js';
 import { dashboard } from './dashboard.js';
 import * as P from './plan.js';
 import { workflow } from './workflow.js';
-import { setupExport } from './export.js';
 import { scheduleIssues } from './compare.js';
 import { fields, headers } from './excel.js';
 import { cents, totalHours, splitHours } from './effort.js';
@@ -48,7 +47,6 @@ const S = {
 
 const assistant = tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog});
 const schedule=workflow({S,esc,fmtFull,store,api,toast,setState,switchView,openTaskDialog,assistant,problemsOf});
-setupExport({S,problemsOf,actions:assistant.actions});
 assistant.actions.remove = async () => {
   const p = S.projects.get(S.projectId);
   if (!p || !confirm(`Удалить проект «${p.name}» и все его задачи (${S.ptasks.length})? Для восстановления сначала сохраните проект в файл.`)) return;
@@ -1122,7 +1120,7 @@ setInterval(async () => {
   try {
     const { version } = await api('GET', '/api/version');
     setSync(true);
-    if (version !== S.data.version && !S.drag && !document.querySelector('dialog[open]')) await load();
+    if (version !== S.data.version && !S.drag && !$('#dlg').open && !$('#wizard').open) await load();
     else if (S.today !== P.todayIso()) setState(S.data); // наступил новый день
   } catch {
     setSync(false);
