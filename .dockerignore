@@ -1,4 +1,7 @@
 data
+exs
+dist
+packaging/.cache
 test
 node_modules
 .claude

@@ -9,6 +9,9 @@
   <meta name="theme-color" content="#1f2a44">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/annual.css">
+  <link rel="stylesheet" href="/help.css">
+  <link rel="stylesheet" href="/export.css">
 </head>
 <body>
   <aside>
@@ -16,9 +19,12 @@
     <nav id="tabs"><small>Управление</small>
       <button data-view="portfolio"><svg viewBox="0 0 24 24"><path d="M3 7h18v13H3z M9 7V4h6v3 M3 12h18 M11 12v2h2v-2"/></svg>Портфель</button>
 <small>Проект</small>
+      <button data-view="annual"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 9h18M8 9v11M11 13h5m-2 4h5"/></svg>Сетевой график</button>
+      <button data-view="effort"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 16V9m7 7V4m7 12v-5"/></svg>Трудоёмкость</button>
+      <button data-view="changes"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2"/></svg>Версии сети</button>
       <button data-view="overview"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Обзор проекта</button>
 
-      <button data-view="network"><svg viewBox="0 0 24 24"><path d="M2 9h6v6H2z M16 3h6v6h-6z M16 15h6v6h-6z M8 12h4 V6h4 M12 12v6h4"/></svg>Сетевой график</button>
+      <button data-view="network"><svg viewBox="0 0 24 24"><path d="M2 9h6v6H2z M16 3h6v6h-6z M16 15h6v6h-6z M8 12h4 V6h4 M12 12v6h4"/></svg>Зависимости</button>
       <button data-view="gantt"><svg viewBox="0 0 24 24"><path d="M3 3v18h18 M7 6h7v2H7z M10 12h9v2h-9z M15 18h6"/></svg>Диаграмма Ганта</button>
 
       <button data-view="tasks"><svg viewBox="0 0 24 24"><path d="M9 6h12 M9 12h12 M9 18h12 M2 5l2 2 3-4 M2 11l2 2 3-4 M2 17l2 2 3-4"/></svg>Задачи</button>
@@ -45,14 +51,26 @@
       <button data-zoom="month">Месяцы</button>
     </div>
     <button id="addTask" class="primary">+ Задача</button>
+    <button id="helpBtn" aria-label="Справка" aria-controls="help" aria-haspopup="dialog" aria-keyshortcuts="F1" title="Справка (F1)">
+      <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .5-1.5 1-1.5 2M12 17v.1"/></svg><span>Справка</span>
+    </button>
     <button class="versionBadge" lang="en" aria-haspopup="dialog" aria-controls="about" title="About NET2PRJ" hidden></button>
   </header>
   <div id="projectTools">
+    <button data-op="excel">↑ Импорт Excel</button>
+    <button id="exportBtn" aria-haspopup="dialog" aria-controls="exportDialog" title="Экспорт и печать (Ctrl+P)">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6ZM17 11h2"/></svg>Экспорт и печать</button>
+    <button data-op="xlsx">↓ Скачать Excel</button>
+    <button data-op="year">＋ Сеть на год</button>
+    <input id="excelFile" type="file" accept=".xlsm,.xlsx" hidden>
+    <span class="spacer"></span>
+    <details id="extras"><summary>Другие действия</summary><div>
     <button data-op="wizard">＋ Новый комплекс</button>
     <button data-op="open">Открыть файл</button>
     <button data-op="save">Сохранить проект</button>
     <button data-op="demo">Загрузить учебный DDS</button>
     <button data-op="remove">Удалить проект</button>
+    </div></details>
     <input id="projectFile" type="file" accept=".json,application/json" hidden>
   </div>
   <div id="alerts" class="alerts"></div>
@@ -75,8 +93,46 @@
   </dialog>
   <dialog id="wizard" aria-label="Новый комплекс"></dialog>
   <dialog id="dlg"></dialog>
+  <dialog id="exportDialog" aria-labelledby="exportTitle">
+    <div class="exportHead"><h2 id="exportTitle">Экспорт и печать</h2>
+      <span id="exportProject"></span><button id="exportClose" aria-label="Закрыть">×</button>
+    </div>
+    <div class="exportBody">
+      <div class="exportOptions">
+        <label>Отчёт<select id="reportType"></select></label>
+        <label id="reportYearField">Год<select id="reportYear"></select></label>
+        <label id="reportSelection"><input type="checkbox" id="reportVisible"> Только видимые строки</label>
+        <p id="reportStats" role="status"></p>
+        <button class="primary" id="reportPrint">Печать / PDF</button>
+        <small>Для PDF выберите «Сохранить как PDF» вместо принтера. Формат листа — A4, альбомный.</small>
+        <div class="exportFiles"><button id="reportCsv">CSV</button><button id="reportPng">PNG</button></div>
+        <small id="reportNote"></small>
+        <h3>Весь проект</h3>
+        <div class="exportFiles"><button id="reportExcel">Excel</button><button id="reportJson">Копия JSON</button></div>
+        <small>Excel для корректировки сети. В копию JSON также входят история версий и инженерные данные.</small>
+      </div>
+      <div class="exportPreview" tabindex="0" aria-label="Предпросмотр печати"></div>
+    </div>
+  </dialog>
+  <div id="reportPaper" aria-hidden="true"></div>
+  <dialog id="help" aria-labelledby="helpTitle">
+    <div class="helpHeader">
+      <h2 id="helpTitle">Справка NET2PRJ</h2>
+      <kbd>F1</kbd>
+      <button id="helpClose" title="Закрыть (Esc)" aria-label="Закрыть справку">×</button>
+    </div>
+    <div class="helpBody">
+      <div class="helpSidebar">
+        <input type="search" id="helpSearch" placeholder="Найти тему или действие" aria-label="Поиск в справке" autocomplete="off" autofocus>
+        <nav id="helpTopics" aria-label="Темы справки"></nav>
+      </div>
+      <article id="helpArticle" tabindex="0" aria-live="polite"></article>
+    </div>
+  </dialog>
   <div id="tip" class="tip" hidden></div>
   <div id="toast" class="toast"></div>
+  <script src="/vendor/jszip.min.js"></script>
   <script type="module" src="/app.js"></script>
+  <script type="module" src="/help.js"></script>
 </body>
 </html>

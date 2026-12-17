@@ -2,8 +2,10 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
-import { kinds } from '../public/system.js';
-import { wouldCycle, orderTree } from '../public/plan.js';
+import { kinds, projectFile } from '../public/system.js';
+import { randomUUID } from 'node:crypto';
+import { wouldCycle, orderTree, makeCalendar } from '../public/plan.js';
+import { splitHours, totalHours, hours } from '../public/effort.js';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -48,6 +50,11 @@ CREATE TABLE IF NOT EXISTS tasks (
   sort REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_id);
+CREATE TABLE IF NOT EXISTS snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  stamp TEXT NOT NULL, label TEXT NOT NULL, source TEXT NOT NULL, file TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS links (
   id INTEGER PRIMARY KEY,
   from_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -69,14 +76,25 @@ const int = (label, lo, hi) => (v) => {
 };
 const date = (label) => (v) => {
   const s = String(v ?? '');
-  if (!ISO.test(s) || Number.isNaN(Date.parse(s))) bad(`${label}: дата в формате ГГГГ-ММ-ДД`);
+  if (!ISO.test(s) || Number.isNaN(Date.parse(s)) || new Date(s).toISOString().slice(0,10)!==s) bad(`${label}: дата в формате ГГГГ-ММ-ДД`);
   return s;
 };
 const ref = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 const id = (label) => (v) => Number.isInteger(Number(v)) ? Number(v) : bad(`${label}: неверный номер`);
 
+function annualValues(v) {
+  if (!v) return '';
+  try {
+    const map=JSON.parse(v);
+    if (map && typeof map==='object' && !Array.isArray(map) && Object.entries(map).every(([y,n])=>
+      /^\d{4}$/.test(y) && Number.isSafeInteger(n) && n>=0 && n<=1e11)) return JSON.stringify(map);
+  } catch {}
+  bad('Проверьте трудоёмкость по годам');
+}
+
 const FIELDS = {
   projects: {
+    goals: annualValues,
     name: required('Название', 200),
     code: text(40),
     description: text(4000),
@@ -90,7 +108,18 @@ const FIELDS = {
   tasks: {
     project_id: id('Проект'),
     parent_id: ref,
-    name: required('Название', 300),
+    name: required('Название', 2000),
+    uid: text(150),
+    hours: annualValues,
+    locked: int('Закрепление',0,1),
+    source: v => {
+      if (!v) return '';
+      try {
+        const x = JSON.parse(v);
+        if (x && !Array.isArray(x) && typeof x==='object' && Object.values(x).every(y=>typeof y==='string')) return JSON.stringify(x);
+      } catch {}
+      bad('Неверные реквизиты Excel');
+    },
     assignee_id: ref,
     start: date('Начало'),
     finish: date('Окончание'),
@@ -117,30 +146,35 @@ const REQUIRED = {
   links: ['from_id', 'to_id'],
 };
 const DEFAULTS = {
-  projects: { code: '', description: '' },
+  projects: { code: '', description: '', goals:'' },
   people: { role: '', color: '#4f7cff', capacity: 100 },
-  tasks: { parent_id: null, assignee_id: null, progress: 0, status: 'planned', load: 100, milestone: 0, kind: '', quantity: 1, end_a: null, end_b: null, port_a: '', port_b: '', notes: '', assembly: '', revision: '', criterion: '', result: '', sort: 0 },
+  tasks: { uid:'', source:'', parent_id: null, assignee_id: null, progress: 0, status: 'planned', load: 100, milestone: 0, kind: '', quantity: 1, end_a: null, end_b: null, port_a: '', port_b: '', notes: '', assembly: '', revision: '', criterion: '', result: '', sort: 0 },
   links: { lag: 0 },
 };
 export const TABLES = Object.keys(FIELDS);
+Object.assign(DEFAULTS.tasks,{hours:'',locked:0});
 
 export function openRepo(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  if (!db.prepare('PRAGMA table_info(projects)').all().some(c=>c.name==='goals'))
+    db.exec("ALTER TABLE projects ADD COLUMN goals TEXT NOT NULL DEFAULT ''");
   const columns = db.prepare('PRAGMA table_info(tasks)').all();
   const definitions = {
+    locked:'INTEGER NOT NULL DEFAULT 0',
     quantity: 'INTEGER NOT NULL DEFAULT 1',
     end_a: 'INTEGER REFERENCES tasks(id) ON DELETE SET NULL',
     end_b: 'INTEGER REFERENCES tasks(id) ON DELETE SET NULL'
   };
-  for (const field of ['assembly', 'revision', 'criterion', 'result','kind','quantity','port_a','port_b','end_a','end_b']) {
+  for (const field of ['hours','locked','uid','source','assembly', 'revision', 'criterion', 'result','kind','quantity','port_a','port_b','end_a','end_b']) {
     if (!columns.some(c => c.name === field)) {
       db.exec(`ALTER TABLE tasks ADD COLUMN ${field} ${definitions[field] ?? "TEXT NOT NULL DEFAULT ''"}`);
     }
   }
 
   const getMeta = (k) => db.prepare('SELECT value FROM meta WHERE key = ?').get(k)?.value;
+  db.exec("UPDATE tasks SET uid='local-'||id WHERE uid=''; CREATE UNIQUE INDEX IF NOT EXISTS object_ids ON tasks(project_id,uid)");
   const setMeta = (k, v) =>
     db.prepare('INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v));
   const version = () => Number(getMeta('version') || 0);
@@ -157,6 +191,7 @@ export function openRepo(file) {
     } catch (e) {
       db.exec('ROLLBACK');
       if (e instanceof HttpError) throw e;
+      if (/tasks.project_id, tasks.uid/.test(e.message)) bad('Повторный ID объекта в проекте');
       if (/UNIQUE/.test(e.message)) bad('Такая связь уже есть');
       if (/FOREIGN KEY/.test(e.message)) bad('Ссылка на несуществующую запись');
       throw e;
@@ -184,6 +219,9 @@ export function openRepo(file) {
     if (table === 'tasks') {
       if (r.milestone) r.finish = r.start;
       if (r.start > r.finish) bad('Окончание раньше начала');
+      if (+r.finish.slice(0,4)-Number(r.start.slice(0,4))>100) bad('Проверьте диапазон дат');
+      if (r.hours && Object.keys(hours(r)).some(y=>y<r.start.slice(0,4)||y>r.finish.slice(0,4)))
+        r.hours=splitHours(r,totalHours(r),makeCalendar(JSON.parse(getMeta('holidays')||'[]')));
       if (!row('projects', r.project_id)) bad('Проект не найден');
       if (r.assignee_id != null && !row('people', r.assignee_id)) bad('Сотрудник не найден');
       for (const end of [r.end_a,r.end_b]) {
@@ -209,6 +247,7 @@ export function openRepo(file) {
 
   function insertRow(table, obj) {
     const r = { ...DEFAULTS[table], ...clean(table, obj, false) };
+    if (table==='tasks' && !r.uid) r.uid=randomUUID();
     if (table === 'tasks' && !('sort' in obj)) {
       r.sort = (db.prepare('SELECT MAX(sort) AS m FROM tasks WHERE project_id = ?').get(r.project_id)?.m ?? 0) + 1;
     }
@@ -224,6 +263,7 @@ export function openRepo(file) {
     const cur = row(table, rid);
     if (!cur) throw new HttpError(404, 'Запись не найдена');
     const patch = clean(table, obj, true);
+    delete patch.uid;
     if (table === 'tasks') delete patch.project_id; // перенос между проектами не поддерживается
     const merged = { ...cur, ...patch };
     check(table, merged);
@@ -234,8 +274,30 @@ export function openRepo(file) {
     );
   }
 
+  function capture(pid) {
+    const tasks = all('tasks','sort, id').filter(t=>t.project_id===pid);
+    const ids = new Set(tasks.map(t=>t.id));
+    return projectFile(row('projects',pid) ?? bad('Проект не найден'), tasks,
+      all('links').filter(l=>ids.has(l.from_id)),all('people','name, id'));
+  }
+  function saveSnapshot(pid, {label, source, stamp, file}) {
+    if (file?.app!=='NET2PRJ-project' || !['tasks','people','links'].every(k=>Array.isArray(file[k]))) bad('Неверная версия проекта');
+    db.prepare('INSERT INTO snapshots(project_id,stamp,label,source,file) VALUES(?,?,?,?,?)')
+      .run(pid,text(40)(stamp)||new Date().toISOString(),text(250)(label),text(250)(source),JSON.stringify(file));
+  }
+  const archive = pid => db.prepare('SELECT project_id,stamp,label,source,file FROM snapshots WHERE project_id=? ORDER BY id')
+    .all(pid).map(x=>({...x,file:JSON.parse(x.file)}));
+
   return {
     version,
+    snapshot(id) {
+      const snap = row('snapshots',id);
+      if (!snap) bad('Версия не найдена');
+      return JSON.parse(snap.file);
+    },
+    projectFile(pid) {
+      return {...capture(pid),snapshots:archive(pid)};
+    },
     isEmpty: () => !db.prepare('SELECT 1 FROM projects LIMIT 1').get() && !db.prepare('SELECT 1 FROM people LIMIT 1').get(),
 
     state() {
@@ -243,6 +305,7 @@ export function openRepo(file) {
         version: version(),
         holidays: JSON.parse(getMeta('holidays') || '[]'),
         projects: all('projects'),
+        snapshots: db.prepare('SELECT id,project_id,stamp,label,source FROM snapshots ORDER BY id').all(),
         people: all('people', 'name, id'),
         tasks: all('tasks', 'project_id, sort, id'),
         links: all('links'),
@@ -266,9 +329,11 @@ export function openRepo(file) {
       }),
 
     /** Несколько изменений задач одной транзакцией: [{id, ...поля}]. */
-    batchTasks(list) {
+    batchTasks(list, expected, goal) {
       if (!Array.isArray(list)) bad('Ожидается список изменений');
       return tx(() => {
+        if (expected!=null && version()!==expected) bad('План изменился. Обновите расчёт');
+        if (goal) updateRow('projects',id('Проект')(goal.id),{goals:goal.goals});
         for (const item of list) updateRow('tasks', Number(item?.id), item);
       });
     },
@@ -281,19 +346,36 @@ export function openRepo(file) {
     },
 
     // Вставляем отдельный проект целиком. Внешние номера никогда не используются как ключи базы.
-    addProject(data, demo = false) {
+    addProject(data, demo = false, excel = null) {
       if (data?.app !== 'NET2PRJ-project' || data.format !== 1 ||
           !['tasks','links','people'].every(k => Array.isArray(data[k]) && data[k].every(x=>x && typeof x==='object'))) {
         bad('Выберите файл одного проекта NET2PRJ');
       }
       return tx(() => {
-        const pid = insertRow('projects',data.project);
+        const target = excel?.target;
+        if (excel && (!data.tasks.length || !excel.source || data.tasks.some(t=>!t.uid))) bad('Нет данных Excel');
+        let retired=[];
+        if (target != null) {
+          if (!Number.isSafeInteger(target) || version()!==excel.version) bad('Данные изменились. Откройте файл ещё раз');
+          const previous = capture(target);
+          if (!previous.tasks.some(t=>t.source) || previous.project.code==='DDS' || getMeta('demo:'+target)) bad('Выберите сеть из Excel');
+          const year=plan=>Math.min(...plan.tasks.map(t=>+String(t.start).slice(0,4)));
+          if (year(previous)!==year(data)) bad('Для другого года создайте новую сеть');
+          const uids = new Set(previous.tasks.map(t=>t.uid));
+          if (!data.tasks.some(t=>uids.has(t.uid))) bad('Нет совпадающих ID. Создайте отдельную сеть');
+          const last = db.prepare('SELECT file FROM snapshots WHERE project_id=? ORDER BY id DESC LIMIT 1').get(target);
+          if (JSON.stringify(previous)!==last?.file) saveSnapshot(target,{file:previous,label:'Перед корректировкой'});
+          // Не переиспользуем номера задач, которые ещё открыты в других окнах.
+          retired=previous.tasks.map(t=>t.id);
+          db.prepare('UPDATE tasks SET uid=?||id WHERE project_id=?').run(randomUUID(),target);
+        }
+        const pid = target ?? insertRow('projects',data.project);
         const people = new Map(), tasks = new Map();
         const present = all('people');
         const lookup = (map,k) => k == null ? null : map.get(k) ?? bad('Неверная ссылка в файле проекта');
         for (const p of data.people) {
           if (!Number.isSafeInteger(p.id) || people.has(p.id)) bad('Неверные номера сотрудников');
-          const match = !demo && present.find(x=>x.name===p.name && x.role===p.role && x.color===p.color && x.capacity===p.capacity && ![...people.values()].includes(x.id));
+          const match = !demo && present.find(x=>x.name===p.name && (excel || (x.role===p.role && x.color===p.color && x.capacity===p.capacity)) && ![...people.values()].includes(x.id));
           people.set(p.id,match ? match.id : insertRow('people',p));
         }
         const ordered = orderTree(data.tasks);
@@ -307,14 +389,21 @@ export function openRepo(file) {
           updateRow('tasks',tasks.get(t.id),{end_a:lookup(tasks,t.end_a),end_b:lookup(tasks,t.end_b)});
         }
         for (const l of data.links) insertRow('links',{...l,from_id:lookup(tasks,l.from_id),to_id:lookup(tasks,l.to_id)});
+        if (retired.length) {
+          const drop=db.prepare('DELETE FROM tasks WHERE id=? AND project_id=?');
+          for (const id of retired) drop.run(id,pid);
+        }
         if (demo) setMeta('demo:'+pid,JSON.stringify([...people.values()].map(id=>row('people',id))));
+        if (excel) saveSnapshot(pid,{source:excel.source,label:excel.label,file:capture(pid)});
+        else for (const snap of data.snapshots || []) saveSnapshot(pid,snap);
         return pid;
       });
     },
 
     exportAll() {
       const { version: _v, ...data } = this.state();
-      return { app: 'NET2PRJ', format: 1, exported: new Date().toISOString(), ...data };
+      return { app: 'NET2PRJ', format: 1, exported: new Date().toISOString(), ...data,
+        snapshots:data.projects.flatMap(p=>archive(p.id)) };
     },
 
     importAll(data) {
@@ -329,10 +418,12 @@ export function openRepo(file) {
           const stmt = db.prepare(`INSERT INTO ${table}(id, ${cols.join(', ')}) VALUES(?, ${cols.map(() => '?').join(', ')})`);
           for (const src of data[table]) {
             const r = { ...DEFAULTS[table], ...clean(table, src, false) };
+            if (table==='tasks' && !r.uid) r.uid='local-'+src.id;
             if (table === 'tasks' && r.milestone) r.finish = r.start;
             stmt.run(id('id')(src.id), ...cols.map((c) => r[c]));
           }
         }
+        for (const snap of data.snapshots || []) saveSnapshot(snap.project_id,snap);
         setMeta('holidays', JSON.stringify(Array.isArray(data.holidays) ? data.holidays.map(date('Нерабочий день')) : []));
       });
     },

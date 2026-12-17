@@ -1,0 +1,38 @@
+#helpBtn { display:inline-flex; align-items:center; gap:6px; color:var(--accent); font-weight:600; padding:0 9px }
+#helpBtn svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round }
+#helpBtn:hover { background:#edf6ff }
+#help { width:min(880px,96vw); max-height:94dvh; color:var(--ink) }
+#help[open] { display:flex; flex-direction:column; height:min(650px,94dvh) }
+.helpHeader { display:flex; align-items:center; gap:10px; padding:12px 18px; border-bottom:1px solid var(--line) }
+.helpHeader h2 { font-size:1.32rem; margin:0 }
+.helpHeader kbd { font:inherit; font-size:.9rem; color:var(--muted); border:1px solid var(--line); padding:2px 5px; border-radius:4px }
+#helpClose { margin-left:auto; font-size:24px; width:34px; height:34px; padding:0; line-height:1 }
+.helpBody { display:grid; grid-template-columns:30% 1fr; flex:1; min-height:0 }
+.helpSidebar { display:flex; flex-direction:column; gap:12px; padding:16px 10px; background:var(--bg); border-right:1px solid var(--line); min-height:0; min-width:0 }
+#helpSearch { width:100%; padding:9px }
+#helpTopics,#helpArticle { overflow:auto; overscroll-behavior:contain; min-width:0 }
+#helpTopics button { text-align:left; width:100%; display:block; padding:9px 11px; line-height:1.35; border:none; background:none }
+#helpTopics button:hover { background:white }
+#helpTopics button[aria-current] { font-weight:650; color:#075595; background:#dbeefd; box-shadow:inset 3px 0 var(--accent) }
+#helpArticle { padding:24px 28px; font-size:1.1rem; line-height:1.55; overflow-wrap:anywhere }
+#helpArticle h3 { margin:0 0 16px; line-height:1.25; font-size:1.52rem }
+#helpArticle ol { margin:0; padding-left:1.55em }
+#helpArticle li { margin-bottom:12px; padding-left:.35em }
+#helpArticle li::marker { font-weight:700; color:var(--accent) }
+#helpArticle p { padding:12px 14px; margin:20px 0; background:#ecf5fc; border-left:3px solid #659bc3 }
+#helpArticle .caution { background:#fff5e3; border-color:#dc8924 }
+#helpArticle footer { display:flex; flex-wrap:wrap; align-items:center; gap:8px; border-top:1px solid var(--line); margin-top:20px; padding-top:14px; font-size:1rem }
+#helpArticle footer button:not(.primary) { color:var(--accent) }
+#helpArticle .sample { display:grid; grid-template-columns:1fr auto; align-items:center; gap:6px 12px; font-size:1rem; margin-bottom:20px; color:var(--muted) }
+#helpArticle .sample i { height:12px; background:linear-gradient(to right,var(--sea) 0 40%,#75b2e6 40%); border-radius:3px }
+#helpArticle .sample i:last-of-type { height:3px; width:82%; background:#77899a }
+@media(max-width:1200px) { #helpBtn span { display:none } }
+@media(max-width:660px) {
+  #helpBtn { padding:0 5px }
+  .helpBody { grid-template-columns:100%; grid-template-rows:auto 1fr }
+  .helpSidebar { border-right:0; border-bottom:1px solid var(--line); padding:9px; gap:7px }
+  #helpTopics { display:flex; gap:4px }
+  #helpTopics button { white-space:nowrap; width:auto; flex:none; padding:8px }
+  #helpArticle { padding:16px }
+  .helpHeader { padding:8px 12px }
+}

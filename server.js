@@ -19,7 +19,7 @@ const TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json',
 };
-const MAX_BODY = 10 * 1024 * 1024;
+const MAX_BODY = 64 * 1024 * 1024;
 const manifest = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 export const APP_VERSION = manifest.version;
 
@@ -52,8 +52,18 @@ async function api(repo, req, res, url) {
   if (p === '/api/state' && m === 'GET') return ok();
   if (p === '/api/version' && m === 'GET') return send(res, 200, { app: 'NET2PRJ', appVersion: APP_VERSION, version: repo.version() });
   if (p === '/api/settings' && m === 'PUT') return repo.setSettings(await readJson(req)), ok();
-  if (p === '/api/tasks/batch' && m === 'PUT') return repo.batchTasks(await readJson(req)), ok();
+  if (p === '/api/tasks/batch' && m === 'PUT') {
+    const body=await readJson(req);
+    repo.batchTasks(Array.isArray(body)?body:body?.tasks,body?.version,body?.goal);
+    return ok();
+  }
   if (p === '/api/project-file' && m === 'POST') return ok({ created: repo.addProject(await readJson(req)) });
+  if (p === '/api/excel' && m === 'POST') {
+    const body = await readJson(req);
+    return ok({created:repo.addProject(body?.file,false,body)});
+  }
+  if (m==='GET' && /^\/api\/snapshots\/\d+$/.test(p)) return send(res,200,repo.snapshot(Number(p.split('/').pop())));
+  if (m==='GET' && /^\/api\/project-file\/\d+$/.test(p)) return send(res,200,repo.projectFile(Number(p.split('/').pop())));
   if (p === '/api/demo' && m === 'POST') {
     const temp = openRepo(':memory:');
     try {

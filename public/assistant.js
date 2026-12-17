@@ -1,5 +1,6 @@
 import * as M from './system.js';
 import * as P from './plan.js';
+import {pointType,trace} from './compare.js';
 
 export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog}) {
   const $ = s=>document.querySelector(s);
@@ -28,7 +29,7 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
       S.scroll={};
       S.checkFilter=S.checkSearch='';
       S.filter={person:'',status:'',problems:false,q:''};
-      S.view=demo?'overview':'network';
+      S.view=demo||data.tasks.some(t=>t.source)?'annual':'network';
       store.set('view',S.view);
       setState(st);
       dlg.close();
@@ -167,10 +168,32 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
   }
 
 
+  function checkpoints() {
+    const directives=S.ptasks.filter(t=>pointType(t)==='dt').sort((a,b)=>a.finish.localeCompare(b.finish));
+    const controls=S.ptasks.filter(t=>pointType(t)==='kt');
+    const paired=new Set();
+    const node=t=>`<button data-node="${t.id}"><b>${fmt(t.finish)}</b> ${esc(t.name)}<small>${P.STATUS[t.status]} · ${t.progress}%</small></button>`;
+    const rows=directives.map(d=>{
+      const code=d.name.split(/\s/)[0];
+      const group=controls.filter(k=>S.byId.get(k.parent_id)?.name.trim()===code);
+      group.forEach(t=>paired.add(t));
+      const days=group.length ? P.toDay(d.finish)-Math.max(...group.map(k=>P.toDay(k.finish))) : null;
+      return `<div class="pairline"><div>${group.map(node).join('')||'Без КТ'}</div>
+        <span class="${days<0?'hot':''}">${days==null?'—':days+' дн.'}</span>${node(d)}</div>`;
+    }).join('');
+    return `<p>КТ сгруппированы по коду ДТ в названии родительской группы. Интервал от последней КТ до ДТ показан в календарных днях. Отрицательный интервал означает выход за срок.</p>
+      <div class="pointList"><div class="pairline"><b>Контрольные точки</b><b>Интервал</b><b>Директивная точка</b></div>${rows}
+      ${controls.filter(t=>!paired.has(t)).map(t=>`<div class="pairline">${node(t)}<span>—</span>Без ДТ</div>`).join('')}</div>`;
+  }
+
   function graph(tasks,links) {
     const touched=new Set(links.flatMap(l=>[l.from_id,l.to_id]));
-    const jobs=tasks.filter(t=>!S.an.eff.get(t.id).summary||touched.has(t.id));
-    if(!jobs.length) return '<div class="blank">Добавьте первую задачу или создайте комплекс.</div>';
+    const jobs=tasks.filter(t=>touched.has(t.id));
+    const loose=tasks.filter(t=>!S.an.eff.get(t.id).summary&&!touched.has(t.id));
+    const independent=loose.length?`<details class="independent" ${!jobs.length?'open':''}>
+      <summary>Без связей · ${loose.length}. Выберите работу, чтобы задать предшественников.</summary>
+      <div>${loose.map(t=>`<button data-node="${t.id}"><small>${fmt(t.start)} – ${fmt(t.finish)} · ${esc(S.byId.get(t.parent_id)?.name)}</small>${esc(t.name)}</button>`).join('')}</div></details>`:'';
+    if(!jobs.length) return independent||'<div class="blank">Добавьте первую задачу или создайте комплекс.</div>';
     const columns=M.layers(jobs,links);
     const pos=new Map(), gap=238, height=116, width=190;
     const h=Math.max(...columns.map(c=>c.length))*height+36;
@@ -190,7 +213,7 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
         const info=[M.cables.includes(t.kind)?t.kind:t.assembly||t.kind||S.byId.get(t.parent_id)?.name,t.milestone?'Веха':S.people.get(t.assignee_id)?.name].filter(Boolean).join(' · ');
         return `<button data-node="${t.id}" class="netnode ${eff.progress===100?'ready':S.an.overdue.has(t.id)?'late':t.milestone?'milestone':''}" style="top:${y}px;left:${x}px" title="${esc(t.name+' · '+info)}">
           <small>${esc(info||'Работа')}</small><b>${esc(t.name)}</b><span>${fmt(eff.start)} – ${fmt(eff.finish)} <strong>${eff.progress}%</strong></span></button>`;
-      }).join('')}</div></div>`;
+      }).join('')}</div></div>${independent}`;
   }
   function list(wires) {
     const node=id=>{
@@ -247,16 +270,23 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
         <b>${i+1} · ${esc(t.name)} · ${esc(t.kind)}</b><small>${esc(S.byId.get(t.end_a)?.name||'Не указан')} ${esc(t.port_a)} ↔ ${esc(S.byId.get(t.end_b)?.name||'Не указан')} ${esc(t.port_b)}</small></button>`).join('')||'<p class="blank">Добавьте кабель</p>'}</section></div>`;
   }
 
-  let mode='graph',scale=1;
+  let mode='graph',scale=1,activeId;
   function network(main) {
     if(!S.projectId) return home(main);
+    const points=S.ptasks.some(t=>pointType(t)==='dt');
+    if(activeId!==S.projectId) {
+      mode=points&&!S.plinks.length?'points':'graph';
+      activeId=S.projectId;
+      scale=1;
+    }
+    if(mode==='points'&&!points) mode='graph';
     const container=$('.net-scroll');
     const offset=[container?.scrollLeft||0,container?.scrollTop||0];
     main.innerHTML=`<div class="dash netview"><div class="toolbar">
-      ${[['graph','Сетевой график'],['physical','Схема стойки'],['parts','Состав стойки'],['wires','Кабельный журнал']].map(([k,n])=>btn(k,n,k===mode?'primary':'')).join('')}
-      <span class="spacer"></span>${mode==='graph'?btn('minus','−')+btn('normal',Math.round(scale*100)+'%')+btn('plus','+')+btn('fit','Уместить'):btn('add',mode!=='parts'?'+ Кабель':'+ Позиция')}
+      ${[...(points?[['points','КТ и ДТ']]:[]),['graph','Связи работ'],['physical','Схема стойки'],['parts','Состав стойки'],['wires','Кабельный журнал']].map(([k,n])=>btn(k,n,k===mode?'primary':'')).join('')}
+      <span class="spacer"></span>${mode==='points'?'':mode==='graph'?(S.plinks.length?btn('minus','−')+btn('normal',Math.round(scale*100)+'%')+btn('plus','+')+btn('fit','Уместить'):''):btn('add',mode!=='parts'?'+ Кабель':'+ Позиция')}
       </div>
-      ${mode==='graph'?`<p class="muted">Стрелка ведёт к следующей работе. Наведите на карточку, чтобы выделить связи. Нажмите для правки сроков и предшественников.</p>
+      ${mode==='points'?checkpoints():mode==='graph'?`<p class="muted">Стрелка ведёт к следующей работе. Наведите на карточку, чтобы выделить цепочку. Нажмите для правки сроков и предшественников.</p>
       ${graph(S.ptasks,S.plinks)}`:mode==='physical'?physical():list(mode==='wires')}</div>`;
     const root=$('.netview');
     if($('.netmap')) {
@@ -264,7 +294,9 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
       net.style.zoom=scale;
       $('.net-scroll').scrollTo(...offset);
       function highlight(id) {
-        for(const p of net.querySelectorAll('path')) p.classList.toggle('focus',id!=null&&(p.dataset.from===id||p.dataset.to===id));
+        const before=trace(S.plinks,+id,true),after=trace(S.plinks,+id);
+        for(const p of net.querySelectorAll('path')) p.classList.toggle('focus',before.has(+p.dataset.from)&&(before.has(+p.dataset.to)||p.dataset.to===id)||after.has(+p.dataset.to)&&(after.has(+p.dataset.from)||p.dataset.from===id));
+        for(const n of net.querySelectorAll('[data-node]')) n.classList.toggle('dim',id!=null && n.dataset.node!==id&&!before.has(+n.dataset.node)&&!after.has(+n.dataset.node));
       }
       net.onmouseover=net.onfocusin=e=>highlight(e.target.closest('[data-node]')?.dataset.node);
       net.onmouseleave=net.onfocusout=()=>highlight(null);
@@ -278,7 +310,7 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
       if(op==='child') return openTaskDialog(null,{parent_id:+n,kind:S.byId.get(+n).kind==='Стойка'?'Блок':M.parts[0]});
       if(op==='add') return openTaskDialog(null,{kind:mode!=='parts'?M.cables[0]:M.parts[0]});
       if(op==='save') return exportCurrent();
-      if(['graph','parts','wires','physical'].includes(op)) mode=op;
+      if(['points','graph','parts','wires','physical'].includes(op)) mode=op;
       else if(op==='fit' && $('.netmap')) {
         const box=$('.net-scroll'),map=$('.netmap');
         scale=Math.min(1,(box.clientWidth-4)/map.offsetWidth,(box.clientHeight-4)/map.offsetHeight);
@@ -287,14 +319,18 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
       network(main);
     };
   }
-  function exportCurrent() {
+  async function exportCurrent() {
     const p=S.projects.get(S.projectId);
-    if(p) save(M.projectFile(p,S.ptasks,S.plinks,S.data.people),p.name+'.net2prj');
+    if(p) try { save(await api('GET','/api/project-file/'+p.id),p.name+'.net2prj'); }
+    catch(e){ toast(e.message,'error'); }
   }
   function home(main) {
-    main.innerHTML=`<div class="page dash"><section class="welcome"><h1>С чего начнём?</h1>
-      <p>Создайте стойку с блоками и кабелями или начните с пустого плана.</p>
-      ${btn('wizard','Создать комплекс','primary')} ${btn('empty','Пустой проект')} ${btn('open','Открыть файл')} ${btn('demo','Загрузить учебный DDS')}</section></div>`;
+    main.innerHTML=`<div class="page dash"><section class="welcome"><h1>Годовой сетевой график</h1>
+      <p>Выберите выгрузку Ганта с листом «Структура». Проверьте работы, контрольные точки и связи перед сохранением.</p>
+      <div class="drop">${btn('excel','Выбрать Excel','primary')} или перетащите сюда .xlsm или .xlsx</div>
+      ${btn('demo','Загрузить учебный DDS')} ${btn('wizard','Создать комплекс')} ${btn('empty','Пустой проект')} ${btn('open','Открыть файл')}</section></div>`;
+    $('.drop').ondragover=e=>e.preventDefault();
+    $('.drop').ondrop=e=>{e.preventDefault(); actions.excel(e.dataTransfer.files[0]);};
     $('.welcome').onclick=e=>actions[e.target.dataset.op]?.();
   }
   const actions={
@@ -310,7 +346,7 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
     e.target.value='';
     if(!f) return;
     try {
-      if(f.size>10*1024*1024) throw Error('Размер файла превышает 10 МБ');
+      if(f.size>64*1024*1024) throw Error('Размер файла превышает 64 МБ');
       const data=JSON.parse(await f.text());
       if(data?.app!=='NET2PRJ-project'||!Array.isArray(data.tasks)) throw Error('Нужен файл отдельного проекта .net2prj.json');
       if(!confirm(`Добавить «${data.project.name}» как новый проект? Работ и этапов: ${data.tasks.length}. Другие проекты останутся без изменений.`)) return;
@@ -318,6 +354,10 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
       await create(data);
     } catch(err) {toast('Не удалось открыть проект. '+err.message,'error');}
   };
-  $('#projectTools').onclick=e=>actions[e.target.closest('button')?.dataset.op]?.();
+  $('#projectTools').onclick=e=>{
+    const op=e.target.closest('button')?.dataset.op;
+    if (op) { $('#extras').open=false; actions[op]?.(); }
+  };
+  document.addEventListener('click',e=>{if(!e.target.closest('#extras')) $('#extras').open=false;});
   return {network,home,wizard,actions};
 }

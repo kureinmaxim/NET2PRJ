@@ -4,6 +4,11 @@ import { tools } from './assistant.js';
 import { kinds, cables } from './system.js';
 import { dashboard } from './dashboard.js';
 import * as P from './plan.js';
+import { workflow } from './workflow.js';
+import { setupExport } from './export.js';
+import { scheduleIssues } from './compare.js';
+import { fields, headers } from './excel.js';
+import { cents, totalHours, splitHours } from './effort.js';
 
 const RH = 30; // высота строки, px
 // ширина таблицы слева от диаграммы — от ширины окна
@@ -32,7 +37,7 @@ restoreWindow(window, store);
 const S = {
   data: null,
   projectId: store.get('project', null),
-  view: store.get('view', 'overview'),
+  view: store.get('view', 'annual'),
   zoom: store.get('zoom', 'day'),
   collapsed: new Set(store.get('collapsed', [])),
   filter: { person: '', status: '', problems: false, q: '' },
@@ -42,6 +47,8 @@ const S = {
 };
 
 const assistant = tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog});
+const schedule=workflow({S,esc,fmtFull,store,api,toast,setState,switchView,openTaskDialog,assistant,problemsOf});
+setupExport({S,problemsOf,actions:assistant.actions});
 assistant.actions.remove = async () => {
   const p = S.projects.get(S.projectId);
   if (!p || !confirm(`Удалить проект «${p.name}» и все его задачи (${S.ptasks.length})? Для восстановления сначала сохраните проект в файл.`)) return;
@@ -91,6 +98,7 @@ function setState(st) {
   const ids = new Set(S.ptasks.map((t) => t.id));
   S.plinks = st.links.filter((l) => ids.has(l.from_id) && ids.has(l.to_id));
   S.tree = P.orderTree(S.ptasks);
+  S.issues = scheduleIssues(S.ptasks);
   render();
 }
 
@@ -100,7 +108,7 @@ const isSummary = (id) => !!S.an.eff.get(id)?.summary;
 const taskName = (id) => S.byId.get(id)?.name ?? '—';
 
 function problemsOf(t) {
-  const out = [];
+  const out = (S.issues.get(t.id)||[]).map(text=>({text,cls:'red',mk:'!'}));
   const a = S.an;
   const e = a.eff.get(t.id);
   const td = P.toDay(S.today);
@@ -138,7 +146,7 @@ function toast(msg, kind = '') {
   const el = document.createElement('div');
   el.className = kind;
   el.textContent = msg;
-  $('#toast').append(el);
+  $('#toast').replaceChildren(el);
   setTimeout(() => el.remove(), kind === 'error' ? 6000 : 3000);
 }
 
@@ -156,6 +164,7 @@ function render() {
   renderAlerts();
   const main = $('#main');
   if (!S.projectId && !['people','load'].includes(S.view)) return assistant.home(main);
+  if (['annual','changes','effort'].includes(S.view)) return schedule(main);
   if (S.view === 'network') return assistant.network(main);
   if (['overview','portfolio','engineering'].includes(S.view)) {
     return dashboard({ S, esc, fmtFull, personChip, problemsOf, openTaskDialog, switchView, setState })(main);
@@ -173,7 +182,7 @@ function renderTop() {
   $('#projectTools').hidden = !S.projectId;
   for (const op of ['remove','save']) $(`#projectTools [data-op="${op}"]`).hidden = portfolio;
   $('#date').textContent = fmtFull(S.today);
-  $('#alerts').hidden = !['tasks','gantt'].includes(S.view);
+  $('#alerts').hidden = !S.projectId || !['tasks','gantt'].includes(S.view);
   $('#project').hidden = $('#projectBtn').hidden = portfolio;
   $('#addTask').textContent = portfolio ? '+ Проект' : '+ Задача';
   const sel = $('#project');
@@ -767,7 +776,7 @@ function openTaskDialog(id, preset = {}) {
   const projectId = existing?.project_id ?? S.projectId;
   const t = existing ?? {
     kind:preset.kind||'', name: '', project_id: projectId, parent_id: preset.parent_id ?? null, assignee_id: null,
-    start: S.today, finish: P.fromDay(P.finishFor(P.toDay(S.today), 5, S.cal)),
+    start: S.ptasks[0]?.start||S.today, finish: P.fromDay(P.finishFor(P.toDay(S.ptasks[0]?.start||S.today), 5, S.cal)),
     progress: 0, status: 'planned', load: 100, milestone: 0, notes: '',
   };
   S.selected = existing?.id ?? null;
@@ -794,7 +803,8 @@ function openTaskDialog(id, preset = {}) {
     .filter(r=>r.task.id!==existing?.id && r.task.kind && !cables.includes(r.task.kind))
     .map(r=>`<option value="${r.task.id}" ${r.task.id===t['end_'+side]?'selected':''}>${r.wbs} ${esc(r.task.name)}</option>`).join('')}</select></label>
     <label>Разъём ${side==='a'?'А':'Б'}<input name="port_${side}" maxlength="120" value="${esc(t['port_'+side])}"></label>`;
-  const html = `<div class="dlg-head">${existing ? (summary ? 'Этап' : t.milestone ? 'Веха' : 'Задача') : 'Новая задача'}</div>
+  const src=fields(t);
+  const html = `<div class="dlg-head">${existing ? (summary ? 'Этап' : t.milestone ? 'Веха' : 'Задача') : 'Новая задача'} ${esc(src[headers[23]])}</div>
   <div class="dlg-body">
     <label class="full">Название<input name="name" value="${esc(t.name)}" required autofocus></label>
     <label>Этап (родитель)<select name="parent_id"><option value="">— верхний уровень —</option>${parentOpts}</select></label>
@@ -807,7 +817,12 @@ function openTaskDialog(id, preset = {}) {
     <label>Статус<select name="status">${Object.entries(P.STATUS).map(([k, v]) => `<option value="${k}" ${k === t.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label>Готовность, %<input type="number" name="progress" min="0" max="100" step="5" value="${t.progress}"></label>
     <label>Загрузка ответственного, %<input type="number" name="load" min="0" max="1000" step="10" value="${t.load}" title="Какую долю рабочего дня задача занимает у ответственного"></label>
-    <div></div>`}
+    <label>План, чел.-ч за весь срок<input name="hours" type="number" min="0" step="0.01" value="${t.hours?totalHours(t)/100:''}"></label>
+    <label class="check"><input type="checkbox" name="locked" ${t.locked?'checked':''}> Закрепить часы</label>`}
+    <details class="full source"><summary>Реквизиты сети и факт</summary>
+      <div>${[4,26,27,29,6,7,10,11,31].map(i=>`<label>${headers[i]}<input name="src${i}" type="${[6,7,10,11].includes(i)?'date':'text'}" value="${esc(src[headers[i]])}"></label>`).join('')}</div>
+      <p>${[0,2,13,23,25].filter(i=>src[headers[i]]).map(i=>headers[i]+' · '+esc(src[headers[i]])).join('<br>')}</p>
+    </details>
     <div class="full"><div class="muted" style="font-size:calc(12px * var(--font-scale, 1));margin-bottom:4px">Предшественники (связь «окончание → начало»)</div>
       <div class="preds" id="preds"></div>
       <div class="add-pred" style="margin-top:6px"><select id="predSel"></select>
@@ -851,6 +866,10 @@ function openTaskDialog(id, preset = {}) {
     }
     const fd = new FormData(form);
     const body = { name: fd.get('name'), parent_id: fd.get('parent_id') || null, notes: fd.get('notes') };
+    for(const i of [4,26,27,29,6,7,10,11,31]) {
+      if(fd.get('src'+i)) src[headers[i]]=fd.get('src'+i); else delete src[headers[i]];
+    }
+    body.source=Object.keys(src).length?JSON.stringify(src):'';
     body.kind=fd.get('kind');
     body.quantity=fd.get('quantity');
     for(const key of ['end_a','end_b','port_a','port_b']) body[key]=cables.includes(body.kind)?fd.get(key):null;
@@ -865,6 +884,12 @@ function openTaskDialog(id, preset = {}) {
       });
       if (body.milestone) body.finish = body.start;
       if (body.start > body.finish) { toast('Окончание раньше начала', 'error'); throw new Error('dates'); }
+      body.locked=fd.get('locked')?1:0;
+      try {
+        if (!fd.get('hours') || body.milestone) body.hours='';
+        else if (!t.hours || cents(fd.get('hours'))!==totalHours(t) || body.start!==t.start || body.finish!==t.finish)
+          body.hours=splitHours(body,cents(fd.get('hours')),S.cal);
+      } catch(e) { toast(e.message,'error');throw e; }
     }
     let tid = existing?.id;
     if (existing) await mutate('PUT', `/api/tasks/${tid}`, body);
@@ -1097,7 +1122,7 @@ setInterval(async () => {
   try {
     const { version } = await api('GET', '/api/version');
     setSync(true);
-    if (version !== S.data.version && !S.drag && !$('#dlg').open && !$('#wizard').open) await load();
+    if (version !== S.data.version && !S.drag && !document.querySelector('dialog[open]')) await load();
     else if (S.today !== P.todayIso()) setState(S.data); // наступил новый день
   } catch {
     setSync(false);

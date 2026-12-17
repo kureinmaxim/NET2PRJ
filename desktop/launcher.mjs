@@ -37,8 +37,8 @@ const HELP = [
 export function dataDirFor(platform = process.platform, env = process.env, home = os.homedir()) {
   if (env.NET2PRJ_DATA) return env.NET2PRJ_DATA;
   if (platform === 'win32') return path.join(env.APPDATA || path.join(home, 'AppData', 'Roaming'), APP);
-  if (platform === 'darwin') return path.join(home, 'Library', 'Application Support', APP);
-  return path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), APP);
+  if (platform === 'darwin') return path.posix.join(home, 'Library', 'Application Support', APP);
+  return path.posix.join(env.XDG_DATA_HOME || path.posix.join(home, '.local', 'share'), APP);
 }
 
 /** Читает config.json; при отсутствии или ошибке создаёт/использует значения по умолчанию. */

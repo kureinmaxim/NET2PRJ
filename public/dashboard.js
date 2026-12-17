@@ -122,7 +122,7 @@ export function dashboard({ S, esc, fmtFull, personChip, problemsOf, openTaskDia
         S.projectId = +project;
         S.scroll = {};
         setState(S.data);
-        switchView('overview');
+        switchView('annual');
       }
       if (!route) return;
       if (route==='gantt') return switchView(route);
