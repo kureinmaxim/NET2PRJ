@@ -1,5 +1,5 @@
 // NET2PRJ — интерфейс: Гант, список задач, загрузка, сотрудники.
-import { applyFont, fontPercent, restoreWindow } from './display.js';
+import { applyFont, fontPercent, restoreWindow, chartPercent, stepChart, fitPercent, FONT_MIN, FONT_MAX, FONT_STEP, CHART_MIN, CHART_MAX } from './display.js';
 import { tools } from './assistant.js';
 import { kinds, cables } from './system.js';
 import { dashboard } from './dashboard.js';
@@ -9,11 +9,17 @@ import { scheduleIssues } from './compare.js';
 import { fields, headers } from './excel.js';
 import { cents, totalHours, splitHours } from './effort.js';
 
-const RH = 30; // высота строки, px
+let RH = 30; // высота строки, px: растёт с масштабом графика, но вмещает текст
+const setRows = (k) => { RH = Math.round(Math.max(30 * k, 21 * fontSize / 100)); };
+const em = () => Math.max(1, fontSize / 100);
+const narrow = () => window.innerWidth <= 700; // в узком окне таблица слева показывает только главное
 // ширина таблицы слева от диаграммы — от ширины окна
-const leftWidth = () => Math.round(Math.min(600, Math.max(400, window.innerWidth * 0.42)));
-const COLS = '40px minmax(0,1fr) 118px 46px 46px 32px 34px';
-const DW = { day: 26, week: 9, month: 3 }; // ширина дня, px
+const leftWidth = () => Math.round(narrow() ? window.innerWidth * 0.48
+  : Math.min(600 * em(), window.innerWidth * 0.5, Math.max(400 * em(), window.innerWidth * 0.42)));
+const px = (n) => Math.round(n * em()) + 'px';
+const columns = () => (narrow() ? `minmax(0,1fr) ${px(40)}` : `${px(40)} minmax(0,1fr) ${px(118)} ${px(52)} ${px(52)} ${px(36)} ${px(40)}`);
+const loadColumns = () => (narrow() ? `minmax(0,1fr) ${px(50)}` : `minmax(0,1fr) ${px(150)} ${px(80)} ${px(90)}`);
+const DW = { day: 26, week: 9, month: 3 }; // ширина дня при масштабе графика 100%, px
 const LOAD_DW = { day: 28, week: 12, month: 5 };
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const MONTHS_FULL = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
@@ -33,6 +39,22 @@ let fontSize = fontPercent(store.get('fontSize', 100));
 applyFont(fontSize);
 restoreWindow(window, store);
 
+// Масштаб графика хранится для каждого вида отдельно: «Вписать» на большой
+// схеме не должно сжимать годовой график.
+const chart = {
+  values: { ...store.get('chartScale', {}) },
+  key: null,
+  fit: null,
+  percent: (key) => chartPercent(chart.values[key]),
+  /** Раздел сообщает, какой график показан и как вписать его в окно. */
+  use(key = null, fit = null) {
+    chart.key = key;
+    chart.fit = fit;
+    showScales();
+    return chart.percent(key) / 100;
+  },
+};
+
 const S = {
   data: null,
   projectId: store.get('project', null),
@@ -45,8 +67,8 @@ const S = {
   selected: null,
 };
 
-const assistant = tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog});
-const schedule=workflow({S,esc,fmtFull,store,api,toast,setState,switchView,openTaskDialog,assistant,problemsOf});
+const assistant = tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog,chart});
+const schedule=workflow({S,esc,fmtFull,store,api,toast,setState,switchView,openTaskDialog,assistant,problemsOf,chart});
 assistant.actions.remove = async () => {
   const p = S.projects.get(S.projectId);
   if (!p || !confirm(`Удалить проект «${p.name}» и все его задачи (${S.ptasks.length})? Для восстановления сначала сохраните проект в файл.`)) return;
@@ -158,6 +180,7 @@ function saveScroll() {
 function render() {
   if (!S.data) return;
   saveScroll();
+  chart.use();
   renderTop();
   renderAlerts();
   const main = $('#main');
@@ -247,6 +270,19 @@ function timeRange(days, pad = [10, 21]) {
   return [min, max];
 }
 
+/** «Вписать» для шкалы времени: если период слишком длинный для дней, берутся недели или месяцы. */
+function fitTime(main, widths, days) {
+  const room = main.clientWidth - leftWidth() - 18; // 18 — полоса прокрутки
+  const units = ['day', 'week', 'month'];
+  for (const unit of units.slice(units.indexOf(S.zoom))) {
+    const p = fitPercent([room, widths[unit] * days]);
+    if (p < 45 && unit !== 'month') continue;
+    S.zoom = unit;
+    store.set('zoom', unit);
+    return p;
+  }
+}
+
 function timeHeader(d0, d1, dw) {
   let s = '';
   for (let d = d0; d <= d1;) {
@@ -255,19 +291,20 @@ function timeHeader(d0, d1, dw) {
     const next = P.toDay(m === 11 ? `${y + 1}-01-01` : `${y}-${String(m + 2).padStart(2, '0')}-01`);
     const b = Math.min(next - 1, d1);
     const xa = (d - d0) * dw, w = (b - d + 1) * dw;
-    const label = w > 110 ? `${MONTHS_FULL[m]} ${y}` : w > 40 ? `${MONTHS[m]} ${String(y).slice(2)}` : '';
-    s += `<rect class="hm" x="${xa}" y="0" width="${w}" height="24"/><text class="ht" x="${xa + 6}" y="16">${label}</text>`;
+    const label = w > 110 * em() ? `${MONTHS_FULL[m]} ${y}` : w > 44 * em() ? `${MONTHS[m]} ${String(y).slice(2)}`
+      : w > 30 * em() ? (m === 0 ? y : MONTHS[m]) : w > 14 * em() && m === 0 ? `’${String(y).slice(2)}` : '';
+    s += `<rect class="hm" x="${xa}" y="0" width="${w}" height="24"/><text class="ht" x="${xa + (w > 44 * em() ? 6 : 2)}" y="16">${label}</text>`;
     d = next;
   }
   for (let d = d0; d <= d1; d++) {
     const x = (d - d0) * dw;
     const off = !S.cal.isWorkday(d);
-    if (dw >= 16) {
+    if (dw >= 16 * em()) {
       s += `<rect class="hd ${off ? 'off' : ''}" x="${x}" y="24" width="${dw}" height="24"/>
         <text class="hn ${off ? 'off' : ''}" x="${x + dw / 2}" y="40" text-anchor="middle">${+P.fromDay(d).slice(8)}</text>`;
     } else if (P.weekday(d) === 1) {
       s += `<line class="hl" x1="${x}" x2="${x}" y1="24" y2="48"/>`;
-      if (dw >= 6) s += `<text class="hn" x="${x + 3}" y="40">${fmt(d)}</text>`;
+      if (dw * 7 >= 38 * em()) s += `<text class="hn" x="${x + 3}" y="40">${fmt(d)}</text>`;
     }
   }
   return s;
@@ -288,7 +325,7 @@ function timeBackground(d0, d1, dw, rows, H) {
 
 function shell({ leftHead, leftBody, head, body, W, H, cls = '' }) {
   const LW = leftWidth();
-  return `<div class="g-scroll ${cls}">
+  return `<div class="g-scroll ${cls} ${narrow() ? 'compact' : ''}" style="--rh:${RH}px">
     <div class="g-head"><div class="g-lhead" style="width:${LW}px">${leftHead}</div>
       <svg width="${W}" height="48">${head}</svg></div>
     <div class="g-body"><div class="g-lbody" style="width:${LW}px">${leftBody}</div>
@@ -313,17 +350,19 @@ function barSvg(r, i, x, dw) {
     problemsOf(t).map((p) => `\n• ${p.text}`).join('');
   const over = a.overdue.has(t.id) || (e.summary && P.descendants(S.data.tasks, t.id).some((d) => a.overdue.has(d.id)));
   const cls = `${over ? 'overdue' : ''} st-${t.status}`;
+  const mid = y + RH / 2, bh = Math.round(RH * 16 / 30), top = mid - bh / 2;
+  const tooth = Math.min(7, bw / 2);
 
   if (e.summary) {
     return `<g class="bar summary ${cls}" data-id="${t.id}" data-kind="summary"><title>${esc(tip)}</title>
       <rect class="hit" x="${bx}" y="${y + 4}" width="${bw}" height="${RH - 8}"/>
-      <rect class="b" x="${bx}" y="${y + 10}" width="${bw}" height="7"/>
-      <path class="sum-end" d="M${bx},${y + 17} v6 l7,-6 z M${bx + bw},${y + 17} v6 l-7,-6 z"/>
-      <circle class="conn" cx="${bx + bw + 7}" cy="${y + 13}" r="4"/>
-      <text class="bl sum" x="${bx + bw + 15}" y="${y + 18}">${e.progress}%</text></g>`;
+      <rect class="b" x="${bx}" y="${mid - 5}" width="${bw}" height="7"/>
+      <path class="sum-end" d="M${bx},${mid + 2} v6 l${tooth},-6 z M${bx + bw},${mid + 2} v6 l-${tooth},-6 z"/>
+      <circle class="conn" cx="${bx + bw + 7}" cy="${mid - 2}" r="4"/>
+      <text class="bl sum" x="${bx + bw + 15}" y="${mid + 4}">${e.progress}%</text></g>`;
   }
   if (t.milestone) {
-    const cx = bx + dw / 2, cy = y + RH / 2, s = 7;
+    const cx = bx + dw / 2, cy = mid, s = Math.max(5, RH * 7 / 30);
     return `<g class="bar ms ${cls}" data-id="${t.id}" data-kind="ms"><title>${esc(tip)}</title>
       <rect class="hit" x="${cx - 9}" y="${y + 4}" width="18" height="${RH - 8}"/>
       <path class="b" d="M${cx},${cy - s} L${cx + s},${cy} L${cx},${cy + s} L${cx - s},${cy} Z"/>
@@ -333,14 +372,15 @@ function barSvg(r, i, x, dw) {
   const who = S.people.get(t.assignee_id);
   const label = [who?.name, t.load !== 100 ? `${t.load}%` : ''].filter(Boolean).join(' · ');
   const pw = Math.max(0, Math.min(bw, (bw * (t.status === 'done' ? 100 : t.progress)) / 100));
+  const grip = Math.min(7, 3 + bw / 3); // у короткой полосы середина остаётся для сдвига
   return `<g class="bar leaf ${cls}" data-id="${t.id}" data-kind="leaf"><title>${esc(tip)}</title>
-    <rect class="b" x="${bx}" y="${y + 7}" width="${bw}" height="16" rx="3"/>
-    ${pw ? `<rect class="p" x="${bx}" y="${y + 7}" width="${pw}" height="16" rx="3"/>` : ''}
-    ${a.overloadedTasks.has(t.id) ? `<rect x="${bx}" y="${y + 7}" width="${bw}" height="16" rx="3" fill="url(#hatch)" pointer-events="none"/>` : ''}
-    <rect class="h-l" x="${bx - 3}" y="${y + 5}" width="7" height="20"/>
-    <rect class="h-r" x="${bx + bw - 4}" y="${y + 5}" width="7" height="20"/>
-    <circle class="conn" cx="${bx + bw + 7}" cy="${y + 15}" r="4"/>
-    <text class="bl" x="${bx + bw + 15}" y="${y + 19}">${esc(label)}</text></g>`;
+    <rect class="b" x="${bx}" y="${top}" width="${bw}" height="${bh}" rx="3"/>
+    ${pw ? `<rect class="p" x="${bx}" y="${top}" width="${pw}" height="${bh}" rx="3"/>` : ''}
+    ${a.overloadedTasks.has(t.id) ? `<rect x="${bx}" y="${top}" width="${bw}" height="${bh}" rx="3" fill="url(#hatch)" pointer-events="none"/>` : ''}
+    <rect class="h-l" x="${bx - 3}" y="${top - 2}" width="${grip}" height="${bh + 4}"/>
+    <rect class="h-r" x="${bx + bw + 3 - grip}" y="${top - 2}" width="${grip}" height="${bh + 4}"/>
+    <circle class="conn" cx="${bx + bw + 7}" cy="${mid}" r="4"/>
+    <text class="bl" x="${bx + bw + 15}" y="${mid + 4}">${esc(label)}</text></g>`;
 }
 
 function linkSvg(l, rowIndex, x, dw) {
@@ -348,9 +388,10 @@ function linkSvg(l, rowIndex, x, dw) {
   if (ia == null || ib == null) return '';
   const a = S.an.eff.get(l.from_id), b = S.an.eff.get(l.to_id);
   const fromMs = S.byId.get(l.from_id).milestone, toMs = S.byId.get(l.to_id).milestone;
-  const x1 = fromMs ? x(a.finish) + dw / 2 + 7 : x(a.finish + 1);
+  const ms = Math.max(5, RH * 7 / 30);
+  const x1 = fromMs ? x(a.finish) + dw / 2 + ms : x(a.finish + 1);
   const y1 = ia * RH + RH / 2;
-  const x2 = toMs ? x(b.start) + dw / 2 - 7 : x(b.start);
+  const x2 = toMs ? x(b.start) + dw / 2 - ms : x(b.start);
   const y2 = ib * RH + RH / 2;
   let d;
   if (x2 - x1 >= 14) d = `M${x1},${y1} H${x1 + 7} V${y2} H${x2 - 1}`;
@@ -378,23 +419,25 @@ function renderGantt(main) {
   const eff = S.an.eff;
   const days = S.ptasks.flatMap((t) => [eff.get(t.id).start, eff.get(t.id).finish]);
   const [d0, d1] = timeRange(days);
-  const dw = DW[S.zoom];
+  const k = chart.use('gantt', () => fitTime(main, DW, d1 - d0 + 1));
+  setRows(k);
+  const dw = DW[S.zoom] * k;
   const W = (d1 - d0 + 1) * dw, H = rows.length * RH;
   const x = (d) => (d - d0) * dw;
   const rowIndex = new Map(rows.map((r, i) => [r.task.id, i]));
 
-  const leftHead = `<div class="cols" style="grid-template-columns:${COLS}">
-    <div class="num">№</div><div>Задача</div><div>Ответственный</div><div>Начало</div><div>Конец</div><div class="num" title="Рабочих дней">Дн</div><div class="num">%</div></div>`;
+  const leftHead = `<div class="cols" style="grid-template-columns:${columns()}">
+    <div class="num opt">№</div><div>Задача</div><div class="opt">Ответственный</div><div class="opt">Начало</div><div class="opt">Конец</div><div class="num opt" title="Рабочих дней">Дн</div><div class="num">%</div></div>`;
   const leftBody = rows.map((r) => {
     const t = r.task, e = eff.get(t.id), sum = e.summary;
     const tog = sum ? `<span class="tog" data-tog="${t.id}">${S.collapsed.has(t.id) ? '▸' : '▾'}</span>` : '<span class="tog"></span>';
     const dur = t.milestone ? '◆' : P.countWorkdays(e.start, e.finish, S.cal);
-    return `<div class="g-row cols ${sum ? 'summary' : ''} ${S.selected === t.id ? 'sel' : ''}" data-row="${t.id}" style="grid-template-columns:${COLS}">
-      <div class="num wbs">${r.wbs}</div>
+    return `<div class="g-row cols ${sum ? 'summary' : ''} ${S.selected === t.id ? 'sel' : ''}" data-row="${t.id}" style="grid-template-columns:${columns()}">
+      <div class="num wbs opt">${r.wbs}</div>
       <div class="name" style="padding-left:${6 + r.depth * 16}px">${tog}<span class="txt" title="${esc(t.name)}">${esc(t.name)}</span>${marks(t)}</div>
-      <div>${sum ? '' : personChip(t.assignee_id)}</div>
-      <div>${fmt(e.start)}</div><div>${fmt(e.finish)}</div>
-      <div class="num">${dur}</div><div class="num">${e.progress}</div></div>`;
+      <div class="opt">${sum ? '' : personChip(t.assignee_id)}</div>
+      <div class="opt">${fmt(e.start)}</div><div class="opt">${fmt(e.finish)}</div>
+      <div class="num opt">${dur}</div><div class="num">${e.progress}</div></div>`;
   }).join('');
 
   const defs = `<defs>
@@ -648,16 +691,18 @@ function renderLoad(main) {
   const active = S.data.tasks.filter((t) => t.status !== 'done' && !isSummary(t.id));
   const days = active.flatMap((t) => [S.an.eff.get(t.id).start, S.an.eff.get(t.id).finish]);
   const [d0, d1] = timeRange(days.length ? days : [td + 56], [14, 7]);
-  const dw = LOAD_DW[S.zoom];
+  const k = chart.use('load', () => fitTime(main, LOAD_DW, d1 - d0 + 1));
+  setRows(k);
+  const dw = LOAD_DW[S.zoom] * k;
   const W = (d1 - d0 + 1) * dw, H = people.length * RH;
   const projCode = (t) => S.projects.get(t.project_id)?.code || S.projects.get(t.project_id)?.name || '';
 
-  const leftHead = `<div class="cols" style="grid-template-columns:minmax(0,1fr) 150px 80px 90px">
-    <div>Сотрудник</div><div>Роль</div><div class="num">Доступн.</div><div class="num" title="Рабочих дней с перегрузкой начиная с сегодняшнего">Перегр. дн.</div></div>`;
+  const leftHead = `<div class="cols" style="grid-template-columns:${loadColumns()}">
+    <div>Сотрудник</div><div class="opt">Роль</div><div class="num opt">Доступн.</div><div class="num" title="Рабочих дней с перегрузкой начиная с сегодняшнего">Перегр. дн.</div></div>`;
   const leftBody = people.map((p) => {
     const n = S.an.overload.filter((o) => o.person === p.id && o.day >= td).length;
-    return `<div class="g-row cols" data-person="${p.id}" style="grid-template-columns:minmax(0,1fr) 150px 80px 90px">
-      <div>${personChip(p.id)}</div><div class="muted">${esc(p.role)}</div><div class="num">${p.capacity}%</div>
+    return `<div class="g-row cols" data-person="${p.id}" style="grid-template-columns:${loadColumns()}">
+      <div>${personChip(p.id)}</div><div class="muted opt">${esc(p.role)}</div><div class="num opt">${p.capacity}%</div>
       <div class="num">${n ? `<span class="mk orange">${n}</span>` : '<span class="muted">—</span>'}</div></div>`;
   }).join('');
 
@@ -676,7 +721,7 @@ function renderLoad(main) {
       const title = `${p.name}, ${fmtFull(d)}: ${sum}% из ${cap}%\n` +
         c.tasks.map((id) => { const t = S.byId.get(id); return `• ${projCode(t)}: ${t.name} (${t.load}%)`; }).join('\n');
       body += `<rect class="lc ${cls}" x="${x}" y="${i * RH + 3}" width="${dw}" height="${RH - 6}"><title>${esc(title)}</title></rect>`;
-      if (dw >= 24) body += `<text class="lv ${r > 1 || r > 0.75 ? 'w' : ''}" x="${x + dw / 2}" y="${i * RH + RH / 2 + 4}" text-anchor="middle">${sum}</text>`;
+      if (dw >= 24 * em()) body += `<text class="lv ${r > 1 || r > 0.75 ? 'w' : ''}" x="${x + dw / 2}" y="${i * RH + RH / 2 + 4}" text-anchor="middle">${sum}</text>`;
     }
   });
 
@@ -984,8 +1029,8 @@ function openSettings() {
         <label for="textScale">Размер текста на этом устройстве</label>
         <output for="textScale" id="textValue">${fontSize}%</output>
         <button type="button" id="resetText">Сбросить</button>
-        <input id="textScale" type="range" min="85" max="140" step="5" value="${fontSize}">
-        <div class="note" id="textHint">Сохраняется сразу, только на этом устройстве.</div>
+        <input id="textScale" type="range" min="${FONT_MIN}" max="${FONT_MAX}" step="${FONT_STEP}" value="${fontSize}">
+        <div class="note" id="textHint">Сохраняется сразу, только на этом устройстве. Масштаб графика задаётся отдельно, на нижней панели.</div>
       </div>
       <label class="full">Нерабочие праздничные дни (по одному в строке, ДД.ММ.ГГГГ). Субботы и воскресенья учитываются сами.
         <textarea name="holidays" style="min-height:150px;font-family:ui-monospace,monospace">${esc(hol)}</textarea></label>
@@ -1011,16 +1056,13 @@ function openSettings() {
     await mutate('PUT', '/api/settings', { holidays: out });
   }, (form) => {
     const scale = $('#textScale', form);
-    const setFont = value => {
-      fontSize = fontPercent(value);
+    const change = value => {
+      if (!setFont(value)) $('#textHint', form).textContent = 'Не удалось сохранить размер текста на этом устройстве.';
       scale.value = fontSize;
       $('#textValue', form).textContent = fontSize + '%';
-      applyFont(fontSize);
-      try { store.set('fontSize', fontSize); }
-      catch { $('#textHint', form).textContent = 'Не удалось сохранить размер текста на этом устройстве.'; }
     };
-    scale.oninput = () => setFont(scale.valueAsNumber);
-    $('#resetText', form).onclick = () => setFont(100);
+    scale.oninput = () => change(scale.valueAsNumber);
+    $('#resetText', form).onclick = () => change(100);
     $('#impBtn', form).addEventListener('click', () => $('#impFile', form).click());
     $('#impFile', form).addEventListener('change', async (e) => {
       const file = e.target.files[0];
@@ -1055,6 +1097,51 @@ function switchView(v) {
   store.set('view', v);
   render();
 }
+
+// ---------------- масштаб графика и шрифта ----------------
+
+function showScales() {
+  const p = chart.percent(chart.key);
+  $('#chartScale').hidden = !chart.key;
+  $('#chartValue').textContent = p + '%';
+  $('#fontValue').textContent = fontSize + '%';
+  const off = { 'chart:minus': p <= CHART_MIN, 'chart:plus': p >= CHART_MAX, 'font:minus': fontSize <= FONT_MIN, 'font:plus': fontSize >= FONT_MAX };
+  for (const [op, disabled] of Object.entries(off)) $(`[data-scale="${op}"]`).disabled = disabled;
+}
+
+function setFont(value) {
+  fontSize = fontPercent(value);
+  applyFont(fontSize);
+  render();
+  showScales();
+  try { store.set('fontSize', fontSize); return true; } catch { return false; }
+}
+
+function setChart(value) {
+  const key = chart.key;
+  if (!key) return;
+  // Середина видимой части остаётся на месте; закреплённая таблица слева не масштабируется.
+  const area = () => {
+    const el = $('.g-scroll, .yearGrid, .net-scroll, .rackView');
+    const left = el && $('.g-lbody, .axisRow .yname', el)?.offsetWidth || 0;
+    return el && { el, left, w: el.scrollWidth - left, h: el.scrollHeight, half: (el.clientWidth - left) / 2, x: el.scrollLeft, y: el.scrollTop };
+  };
+  const old = area();
+  chart.values[key] = chartPercent(value);
+  render();
+  const now = area();
+  if (old && now) now.el.scrollTo((old.x + old.half) * now.w / old.w - now.half, old.y * now.h / old.h);
+  try { store.set('chartScale', chart.values); } catch { toastOnce('Не удалось сохранить масштаб на этом устройстве.'); }
+}
+
+$('#scales').addEventListener('click', (e) => {
+  const [what, op] = e.target.closest('[data-scale]')?.dataset.scale.split(':') ?? [];
+  if (!what) return;
+  const dir = op === 'plus' ? 1 : -1;
+  if (what === 'font') return setFont(op === 'reset' ? 100 : Math.max(FONT_MIN, Math.min(FONT_MAX, fontSize + dir * FONT_STEP)));
+  if (op === 'fit') return chart.fit && setChart(chart.fit());
+  setChart(op === 'reset' ? 100 : stepChart(chart.percent(chart.key), dir));
+});
 
 // ---------------- события верхней панели ----------------
 

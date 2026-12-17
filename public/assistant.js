@@ -1,8 +1,9 @@
 import * as M from './system.js';
 import * as P from './plan.js';
 import {pointType,trace} from './compare.js';
+import {fitPercent} from './display.js';
 
-export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog}) {
+export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog,chart}) {
   const $ = s=>document.querySelector(s);
   const dlg=$('#wizard');
   const btn=(act,text,cls='')=>`<button type="button" class="${cls}" data-op="${act}">${text}</button>`;
@@ -263,36 +264,41 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
         <circle cx="248" cy="${a}" r="3" fill="${color}"/><circle cx="248" cy="${b}" r="3" fill="${color}"/>
         </g>`;
     }).join('');
-    return `<div class="physical"><section><div style="width:${w}px;height:${h}px;position:relative">
+    return `<div class="physical"><section class="rackView"><div class="rackMap" style="width:${w}px;height:${h}px;position:relative">
       <svg width="${w}" height="${h}">${paths}${labels.join('')}</svg>
       ${units.map(t=>`<button class="unit" style="top:${y(t)-38}px" data-op="edit:${t.id}"><small>${t.kind} · Подключения: ${pins.get(t).length}</small><b>${esc(t.name)}</b></button>`).join('')}</div></section>
       <section><h2>Линии связи</h2>${rows.map((t,i)=>`<button class="wirekey" data-op="edit:${t.id}" style="border-left-color:${colors[M.cables.indexOf(t.kind)]}">
         <b>${i+1} · ${esc(t.name)} · ${esc(t.kind)}</b><small>${esc(S.byId.get(t.end_a)?.name||'Не указан')} ${esc(t.port_a)} ↔ ${esc(S.byId.get(t.end_b)?.name||'Не указан')} ${esc(t.port_b)}</small></button>`).join('')||'<p class="blank">Добавьте кабель</p>'}</section></div>`;
   }
 
-  let mode='graph',scale=1,activeId;
+  let mode='graph',activeId;
   function network(main) {
     if(!S.projectId) return home(main);
     const points=S.ptasks.some(t=>pointType(t)==='dt');
     if(activeId!==S.projectId) {
       mode=points&&!S.plinks.length?'points':'graph';
       activeId=S.projectId;
-      scale=1;
     }
     if(mode==='points'&&!points) mode='graph';
-    const container=$('.net-scroll');
+    const container=$('.net-scroll,.rackView');
     const offset=[container?.scrollLeft||0,container?.scrollTop||0];
     main.innerHTML=`<div class="dash netview"><div class="toolbar">
       ${[...(points?[['points','КТ и ДТ']]:[]),['graph','Связи работ'],['physical','Схема стойки'],['parts','Состав стойки'],['wires','Кабельный журнал']].map(([k,n])=>btn(k,n,k===mode?'primary':'')).join('')}
-      <span class="spacer"></span>${mode==='points'?'':mode==='graph'?(S.plinks.length?btn('minus','−')+btn('normal',Math.round(scale*100)+'%')+btn('plus','+')+btn('fit','Уместить'):''):btn('add',mode!=='parts'?'+ Кабель':'+ Позиция')}
+      <span class="spacer"></span>${['points','graph'].includes(mode)?'':btn('add',mode!=='parts'?'+ Кабель':'+ Позиция')}
       </div>
       ${mode==='points'?checkpoints():mode==='graph'?`<p class="muted">Стрелка ведёт к следующей работе. Наведите на карточку, чтобы выделить цепочку. Нажмите для правки сроков и предшественников.</p>
       ${graph(S.ptasks,S.plinks)}`:mode==='physical'?physical():list(mode==='wires')}</div>`;
     const root=$('.netview');
+    // Схема — картинка: карточки и подписи масштабируются вместе.
+    const picture=$('.netmap,.rackMap'), box=picture?.parentElement;
+    if(picture) {
+      picture.style.zoom=chart.use(mode==='graph'?'network':'rack',()=>fitPercent(
+        [box.clientWidth-(mode==='graph'?4:24),parseFloat(picture.style.width)],
+        [Math.max(200,(mode==='graph'?box.clientHeight:root.getBoundingClientRect().bottom-box.getBoundingClientRect().top)-24),parseFloat(picture.style.height)]));
+      box.scrollTo(...offset);
+    } else chart.use();
     if($('.netmap')) {
       const net=$('.netmap');
-      net.style.zoom=scale;
-      $('.net-scroll').scrollTo(...offset);
       function highlight(id) {
         const before=trace(S.plinks,+id,true),after=trace(S.plinks,+id);
         for(const p of net.querySelectorAll('path')) p.classList.toggle('focus',before.has(+p.dataset.from)&&(before.has(+p.dataset.to)||p.dataset.to===id)||after.has(+p.dataset.to)&&(after.has(+p.dataset.from)||p.dataset.from===id));
@@ -311,11 +317,6 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
       if(op==='add') return openTaskDialog(null,{kind:mode!=='parts'?M.cables[0]:M.parts[0]});
       if(op==='save') return exportCurrent();
       if(['points','graph','parts','wires','physical'].includes(op)) mode=op;
-      else if(op==='fit' && $('.netmap')) {
-        const box=$('.net-scroll'),map=$('.netmap');
-        scale=Math.min(1,(box.clientWidth-4)/map.offsetWidth,(box.clientHeight-4)/map.offsetHeight);
-      }
-      else scale=op==='normal'?1:Math.max(.4,Math.min(1.6,scale+(op==='minus'?-.15:.15)));
       network(main);
     };
   }

@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/annual.css">
+  <link rel="stylesheet" href="/help.css">
 </head>
 <body>
   <aside>
@@ -49,6 +50,9 @@
       <button data-zoom="month">Месяцы</button>
     </div>
     <button id="addTask" class="primary">+ Задача</button>
+    <button id="helpBtn" aria-label="Справка" aria-controls="help" aria-haspopup="dialog" aria-keyshortcuts="F1" title="Справка (F1)">
+      <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .5-1.5 1-1.5 2M12 17v.1"/></svg><span>Справка</span>
+    </button>
     <button class="versionBadge" lang="en" aria-haspopup="dialog" aria-controls="about" title="About NET2PRJ" hidden></button>
   </header>
   <div id="projectTools">
@@ -68,6 +72,19 @@
   </div>
   <div id="alerts" class="alerts"></div>
   <main id="main"></main>
+  <footer id="scales">
+    <div id="chartScale" role="group" aria-label="Масштаб графика" hidden><span>График</span>
+      <button class="sign" data-scale="chart:minus" title="Уменьшить график" aria-label="Уменьшить график">−</button>
+      <output id="chartValue">100%</output>
+      <button class="sign" data-scale="chart:plus" title="Увеличить график" aria-label="Увеличить график">+</button>
+      <button data-scale="chart:fit" title="Показать график целиком по размеру окна">Вписать</button>
+      <button data-scale="chart:reset" title="Вернуть масштаб графика 100%" aria-label="Сбросить масштаб графика">Сброс</button></div>
+    <div id="fontScale" role="group" aria-label="Размер шрифта"><span>Шрифт</span>
+      <button class="sign" data-scale="font:minus" title="Уменьшить шрифт" aria-label="Уменьшить шрифт">−</button>
+      <output id="fontValue">100%</output>
+      <button class="sign" data-scale="font:plus" title="Увеличить шрифт" aria-label="Увеличить шрифт">+</button>
+      <button data-scale="font:reset" title="Вернуть размер шрифта 100%" aria-label="Сбросить размер шрифта">Сброс</button></div>
+  </footer>
   </div>
   <dialog id="about" lang="en" aria-labelledby="aboutTitle">
     <form method="dialog">
@@ -86,9 +103,24 @@
   </dialog>
   <dialog id="wizard" aria-label="Новый комплекс"></dialog>
   <dialog id="dlg"></dialog>
+  <dialog id="help" aria-labelledby="helpTitle">
+    <div class="helpHeader">
+      <h2 id="helpTitle">Справка NET2PRJ</h2>
+      <kbd>F1</kbd>
+      <button id="helpClose" title="Закрыть (Esc)" aria-label="Закрыть справку">×</button>
+    </div>
+    <div class="helpBody">
+      <div class="helpSidebar">
+        <input type="search" id="helpSearch" placeholder="Найти тему или действие" aria-label="Поиск в справке" autocomplete="off" autofocus>
+        <nav id="helpTopics" aria-label="Темы справки"></nav>
+      </div>
+      <article id="helpArticle" tabindex="0" aria-live="polite"></article>
+    </div>
+  </dialog>
   <div id="tip" class="tip" hidden></div>
   <div id="toast" class="toast"></div>
   <script src="/vendor/jszip.min.js"></script>
   <script type="module" src="/app.js"></script>
+  <script type="module" src="/help.js"></script>
 </body>
 </html>

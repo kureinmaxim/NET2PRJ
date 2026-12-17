@@ -106,7 +106,9 @@ export function windowsAppArgs(url, exe, env = process.env, home = os.homedir())
   const profile = path.win32.join(local, APP, 'Browser', browser);
   const target = new URL(url);
   if (!target.hash) target.hash = 'net2prj-window';
-  return [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', `--app=${target.href}`];
+  // NET2PRJ_BROWSER_ARGS — дополнительные ключи браузера для проверки сборки (packaging/smoke.mjs).
+  const extra = (env.NET2PRJ_BROWSER_ARGS || '').split(/\s+/).filter(Boolean);
+  return [`--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', ...extra, `--app=${target.href}`];
 }
 
 /** Открыть адрес как отдельное окно приложения (Edge/Chrome --app) или в браузере по умолчанию. */

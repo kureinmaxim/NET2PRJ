@@ -13,7 +13,7 @@
 .drop button {margin-right:12px}
 aside button {padding:9px 11px}
 aside button.on {background:#125488;box-shadow:inset 3px 0 #56cde5}
-#tabs small {text-transform:none;font-size:12px;letter-spacing:.4px;padding-top:13px}
+#tabs small {text-transform:none;font-size:calc(12px * var(--font-scale,1));letter-spacing:.4px;padding-top:13px}
 .annual,.annualPage {font-variant-numeric:tabular-nums}
 .annual {display:flex;flex-direction:column;min-height:0;flex:1;background:white}
 .annualTitle,.filters,.yfoot,.traceInfo {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 20px}
@@ -31,9 +31,10 @@ aside button.on {background:#125488;box-shadow:inset 3px 0 #56cde5}
 .traceInfo b:first-child {color:#7d57bf}
 .traceInfo b+b {color:#08796b}
 .yearGrid {overflow:auto;flex:1;min-height:0;scrollbar-color:#bacbd6 #edf3f8;--names:clamp(376px,39vw,660px)}
-.yearInner {min-width:calc(var(--names) + var(--calendar))}
+.yearInner {width:calc(var(--names) + var(--calendar));overflow-x:clip}
+.probe {display:block;width:var(--names);height:1px}
 .yhead {position:sticky;top:0;z-index:5;background:white;box-shadow:0 3px 5px #122e420c}
-.yrow {display:grid;grid-template-columns:var(--names) 1fr;border-bottom:1px solid #e6edf3;align-items:stretch}
+.yrow {display:grid;grid-template-columns:var(--names) var(--calendar);border-bottom:1px solid #e6edf3;align-items:stretch}
 .yname {position:sticky;left:0;display:flex;align-items:center;gap:5px;padding:0 10px;z-index:2;background:white;border-right:1px solid #c7d8e5}
 .yname small {width:58px;color:var(--muted);font-size:.86rem;overflow:hidden;text-overflow:ellipsis}
 .yname div {flex:1;min-width:0;display:flex;align-items:center}
@@ -46,7 +47,7 @@ aside button.on {background:#125488;box-shadow:inset 3px 0 #56cde5}
 .risk .workName.expanded .subline {color:var(--danger)}
 .yname button:hover {color:var(--accent);text-decoration:underline}
 .indent,[data-fold]:not([data-fold=all]) {display:inline-block;flex:none;width:18px}
-[data-trace] {color:#087b98;font-size:17px}
+[data-trace] {color:#087b98;font-size:1.3rem}
 .axisRow,.axisRow .yname {background:#eaf1f6;color:#4c6579;font-weight:600;min-height:32px}
 .yaxis,.ypins,.ybar,.ybody {position:relative}
 .yaxis span,.ygrid i {position:absolute;inset-block:0;border-left:1px solid #e1eaf0}
@@ -63,21 +64,22 @@ aside button.on {background:#125488;box-shadow:inset 3px 0 #56cde5}
 .other {color:#5a42ae;background:#e8e2ff}
 .key {width:12px;height:12px;border-radius:3px;background:currentColor}
 .pin:hover {outline:2px solid currentColor}
-.work {min-height:calc(36px * var(--font-scale,1))}
+.work {min-height:max(calc(28px * var(--font-scale,1)),calc(36px * var(--chart,1)))}
+.yaxis .sparse {place-items:center start;padding-left:3px;white-space:nowrap}
 .ybar {border:0;background:none;border-radius:0;padding:0}
 .work:hover,.work:hover .yname {background:#e9f5fd}
 .group,.group .yname {background:#eff5f9;font-weight:650}
-.duration,.ghostbar,.diamond {display:block;position:absolute;top:calc(50% - 6px);height:12px;border-radius:3px;min-width:3px;background:#75b2e6;box-shadow:inset 0 -2px #418aca}
+.duration,.ghostbar,.diamond {display:block;position:absolute;--bar:clamp(6px,calc(12px * var(--chart,1)),30px);top:calc(50% - var(--bar) / 2);height:var(--bar);border-radius:3px;min-width:3px;background:#75b2e6;box-shadow:inset 0 -2px #418aca}
 .duration b {display:block;background:var(--sea);height:100%;border-radius:inherit}
 .paused .duration {background:#a9b6c5}
 .group .duration {height:6px;top:calc(50% - 3px);background:#345777;box-shadow:none;border-radius:1px}
 .group .duration:before,.group .duration:after {content:"";position:absolute;top:5px;border:4px solid transparent;border-top-color:#345777;left:0}
 .group .duration:after {left:auto;right:0}
-.ghostbar {top:calc(50% + 8px);background:#77899a;box-shadow:none;height:3px}
-.diamond {transform:translateX(-50%) rotate(45deg);width:12px;box-shadow:none;background:currentColor}
+.ghostbar {top:calc(50% + var(--bar) / 2 + 2px);background:#77899a;box-shadow:none;height:3px}
+.diamond {transform:translateX(-50%) rotate(45deg);width:var(--bar);box-shadow:none;background:currentColor}
 .complete,.done .diamond {background:var(--sea);color:white}
 .risk .duration,.risk .diamond,.pin.risk {background:#df6853;color:white;box-shadow:none}
-.ybar em {position:absolute;top:1px;white-space:nowrap;background:white;color:var(--danger);font-size:11px;font-weight:650;font-style:normal}
+.ybar em {position:absolute;top:1px;white-space:nowrap;background:white;color:var(--danger);font-size:calc(11px * var(--font-scale,1));font-weight:650;font-style:normal}
 .pred .duration {background:#a290db}
 .succ .duration {background:#3fbca9}
 .chosen,.chosen .yname {background:#ffe7ae}
@@ -130,3 +132,22 @@ aside button.on {background:#125488;box-shadow:inset 3px 0 #56cde5}
 .independent>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:8px}
 .independent button {border-left-color:#a9bfcd}
 
+
+/* Нижняя панель: масштаб графика и шрифта */
+#scales {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 22px;padding:4px 14px;background:white;border-top:1px solid var(--line);flex:none}
+#scales>div {display:flex;align-items:center;gap:4px;white-space:nowrap}
+#scales span {color:var(--muted);margin-right:3px}
+#scales button {padding:3px 9px;background:#f3f7fa}
+#scales button:hover:not(:disabled) {background:#e7f4fc;border-color:var(--accent)}
+#scales button:disabled {opacity:.4;cursor:default}
+#scales .sign {min-width:30px;font-weight:700}
+#scales output {min-width:3.4em;text-align:center;font-weight:600;font-variant-numeric:tabular-nums}
+.compact .opt {display:none}
+@media(max-width:700px){
+  #scales {justify-content:space-between;padding:4px 8px;gap:4px 10px}
+  .alerts {flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;flex:none}
+  .legend {flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;flex:none}
+}
+@media(max-width:1300px){#date {display:none}.top select {max-width:min(30vw,290px)}}
+.toast {bottom:56px}
+@media(max-width:700px){.top select {max-width:44vw}}

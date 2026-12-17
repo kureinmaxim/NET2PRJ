@@ -88,10 +88,13 @@ node packaging/build.mjs win --arch x64
 Node от этого становится недействительной; SmartScreen может предупредить при первом запуске
 («Подробнее» → «Выполнить в любом случае»).
 
+Готовый ZIP той же версии не перезаписывается. Для повторной сборки поднимите версию или добавьте `--force`.
+Перед упаковкой проверяется, что все файлы интерфейса вошли в сборку ([packaging/check-app.mjs](packaging/check-app.mjs)).
+
 Шаг 2 — установщик (на Windows с Inno Setup 6):
 
 ```powershell
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=0.2.0 /DArch=x64 packaging\windows\net2prj.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.1 /DArch=x64 packaging\windows\net2prj.iss
 ```
 
 Установщик ([packaging/windows/net2prj.iss](packaging/windows/net2prj.iss)):
@@ -143,6 +146,19 @@ docker compose up -d --build
 
 ## Проверка собранного пакета
 
+Автоматическая проверка в настоящем окне Edge или Chrome, с временной базой и временным профилем:
+
+```powershell
+node packaging\smoke.mjs --app "$env:LOCALAPPDATA\Programs\NET2PRJ" --out dist\smoke
+```
+
+Она проверяет список проектов, DDS, импорт учебной сети из Excel, оба масштаба, размер окна после
+перезапуска, узкое окно и другой DPI. Снимки экрана и `report.json` остаются в `dist\smoke`.
+На Mac без `--app` так же проверяются исходники в Chrome. В GitHub Actions проверка идёт для
+установленного `setup.exe` и для переносного ZIP (x64).
+
+Вручную:
+
 1. Запустить NET2PRJ. Должно открыться окно с демо-проектом DDS: на macOS — своё окно
    и значок в Dock, на Windows — Edge или Chrome в режиме приложения.
 2. Windows: запустить ещё раз — откроется второе окно к тому же серверу, второго сервера не будет.
@@ -163,6 +179,8 @@ npm run desktop
 ```
 desktop/launcher.mjs          запуск настольной версии: config.json, поиск порта, окно
 packaging/build.mjs           сборка mac/win, загрузка и проверка Node, правка PE
+packaging/check-app.mjs       все ли файлы интерфейса вошли в сборку
+packaging/smoke.mjs           проверка готового приложения в окне браузера
 packaging/node-version.txt    какая версия Node встраивается
 packaging/macos/NET2PRJ.swift родная оболочка macOS (окно WebKit, меню, Dock)
 packaging/windows/net2prj.iss сценарий Inno Setup

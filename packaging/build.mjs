@@ -1,7 +1,7 @@
 // Сборка настольных пакетов NET2PRJ со встроенным Node.js.
 //
 //   node packaging/build.mjs mac  [--arch universal|arm64|x64] [--system-node] [--no-dmg] [--browser-window]
-//   node packaging/build.mjs win  [--arch x64|arm64]
+//   node packaging/build.mjs win  [--arch x64|arm64] [--force]   (готовый ZIP той же версии без --force не заменяется)
 //
 // mac → dist/NET2PRJ.app и dist/NET2PRJ-<версия>-macos-<arch>.dmg   (только на macOS)
 // win → dist/win-<arch>/NET2PRJ/ (для Inno Setup) и dist/NET2PRJ-<версия>-windows-<arch>-portable.zip
@@ -14,6 +14,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { missingFiles } from './check-app.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PKG = path.join(ROOT, 'packaging');
@@ -89,6 +90,8 @@ function stageApp(dest) {
   rm(dest);
   mkdir(dest);
   for (const f of APP_FILES) fs.cpSync(path.join(ROOT, f), path.join(dest, f), { recursive: true });
+  const missing = missingFiles(dest);
+  if (missing.length) throw new Error('В сборку не вошли файлы: ' + missing.join(', '));
   const manifest = path.join(dest, 'package.json');
   const packaged = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   packaged.buildDate = new Date().toISOString().slice(0, 10);
@@ -232,6 +235,8 @@ const winReadme = (version) => `NET2PRJ ${version} — переносная ве
 
 async function buildWin() {
   const arch = opt('arch', 'x64');
+  const zip = path.join(DIST, `NET2PRJ-${VERSION}-windows-${arch}-portable.zip`);
+  if (fs.existsSync(zip) && !flag('force')) throw new Error(`${path.relative(ROOT, zip)} уже есть. Поднимите версию или добавьте --force`);
   const version = await resolveNodeVersion();
   log(`Node ${version}, Windows ${arch}`);
   const outDir = path.join(DIST, `win-${arch}`);
@@ -248,7 +253,6 @@ async function buildWin() {
   fs.writeFileSync(path.join(appDir, 'README.txt'), winReadme(VERSION).replace(/\n/g, '\r\n'));
   fs.writeFileSync(path.join(outDir, 'build-info.json'), JSON.stringify({ version: VERSION, node: version, arch }, null, 2));
 
-  const zip = path.join(DIST, `NET2PRJ-${VERSION}-windows-${arch}-portable.zip`);
   rm(zip);
   run(TAR, ['-c', '--format', 'zip', '-f', zip, '-C', outDir, 'NET2PRJ']);
   log('Готово:', path.relative(ROOT, appDir), 'и', path.relative(ROOT, zip));

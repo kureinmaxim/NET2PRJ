@@ -43,7 +43,8 @@ test('node.exe переводится в подсистему GUI', () => {
 });
 
 import { windowsAppArgs } from '../desktop/launcher.mjs';
-import { fontPercent, restoreWindow } from '../public/display.js';
+import { fontPercent, restoreWindow, chartPercent, stepChart, fitPercent } from '../public/display.js';
+import { missingFiles } from '../packaging/check-app.mjs';
 
 test('Windows использует локальный профиль приложения независимо от адреса базы',()=>{
   const env = {LOCALAPPDATA:'C:\\User Files\\Local', APPDATA:'D:\\Roaming'};
@@ -54,31 +55,94 @@ test('Windows использует локальный профиль прило�
   assert.notEqual(windowsAppArgs('http://nas:8080','chrome.exe',env)[0],args[0]);
 });
 
-test('нормальный размер восстанавливается после закрытия, обычная вкладка не меняется',()=>{
-  const store=new Map();
-  const events={};
-  const calls=[];
+function fakeWindow(over={}) {
   const win={
-    location:{hash:'#net2prj-window'},screen:{availWidth:1600,availHeight:960},
-    outerWidth:1150,outerHeight:740,document:{},
-    resizeTo:(...args)=>calls.push(args),addEventListener:(k,fn)=>{events[k]=fn;}
+    location:{hash:'#net2prj-window'},screen:{availWidth:1600,availHeight:960,availLeft:0,availTop:0},
+    outerWidth:1150,outerHeight:740,screenX:20,screenY:20,
+    document:{visibilityState:'visible',fullscreenElement:null},calls:[],events:{},
+    resizeTo(w,h){win.calls.push(['size',w,h]);win.outerWidth=w;win.outerHeight=h;},
+    moveTo(x,y){win.calls.push(['move',x,y]);win.screenX=x;win.screenY=y;},
+    addEventListener(k,fn){win.events[k]=fn;},...over
   };
   win.top=win;
+  return win;
+}
+
+test('запоминается только обычный размер окна, обычная вкладка не меняется',()=>{
+  const store=new Map(), win=fakeWindow();
   restoreWindow(win,store);
-  events.pagehide();
-  win.outerWidth=1600; win.outerHeight=960;
-  events.pagehide();
-  restoreWindow(win,store);
-  win.outerWidth=800; win.outerHeight=600;
-  win.location.hash='';
-  restoreWindow(win,store);
-  win.location.hash='#net2prj-window';
-  win.screen.availWidth=1024;
-  restoreWindow(win,store);
-  assert.deepEqual(calls,[]);
-  win.screen.availWidth=1600;
-  restoreWindow(win,store);
-  assert.deepEqual(calls,[[1150,740]]);
+  assert.deepEqual(win.calls,[]);
+  win.events.pagehide();
+  const normal={width:1150,height:740};
+  assert.deepEqual(store.get('windowSize'),normal);
+  Object.assign(win,{outerWidth:1616,outerHeight:976}); // развёрнуто
+  win.events.pagehide();
+  Object.assign(win,{outerWidth:160,outerHeight:28}); // свёрнуто в Windows
+  win.events.pagehide();
+  Object.assign(win,{outerWidth:900,outerHeight:600});
+  win.document.visibilityState='hidden'; // свёрнуто, браузер сообщает другой размер
+  win.events.pagehide();
+  assert.deepEqual(store.get('windowSize'),normal);
+
+  const next=fakeWindow({outerWidth:800,outerHeight:600});
+  restoreWindow(next,store);
+  assert.deepEqual(next.calls,[['size',1150,740]]);
+  const tab=fakeWindow({outerWidth:800,outerHeight:600,location:{hash:''}});
+  restoreWindow(tab,store);
+  assert.deepEqual(tab.calls,[]);
+  assert.deepEqual(tab.events,{});
+});
+
+test('после смены монитора или DPI окно остаётся в пределах экрана',()=>{
+  const store=new Map([['windowSize',{width:1500,height:900}]]);
+  const small=fakeWindow({screen:{availWidth:1280,availHeight:680,availLeft:0,availTop:0},outerWidth:800,outerHeight:600,screenX:400,screenY:300});
+  restoreWindow(small,store);
+  assert.deepEqual(small.calls,[['size',1280,680],['move',0,0]]);
+  // второй монитор слева от основного и окно, оставшееся за его краем
+  const left=fakeWindow({screen:{availWidth:1600,availHeight:900,availLeft:-1600,availTop:0},outerWidth:1500,outerHeight:900,screenX:-2500,screenY:-400});
+  restoreWindow(left,store);
+  assert.deepEqual(left.calls,[['move',-1600,0]]);
+  // развёрнутое окно не уменьшается, повреждённая запись не мешает
+  const max=fakeWindow({outerWidth:1616,outerHeight:976,screenX:-8,screenY:-8});
+  restoreWindow(max,store);
+  assert.deepEqual(max.calls,[]);
+  const broken=fakeWindow();
+  restoreWindow(broken,new Map([['windowSize',{width:'x',height:-5}]]));
+  assert.deepEqual(broken.calls,[]);
+});
+
+test('масштаб графика: ступени, границы и «Вписать»',()=>{
+  for (const v of [null,'120',9,301,99.5,NaN]) assert.equal(chartPercent(v),100);
+  assert.equal(chartPercent(37),37);
+  assert.equal(stepChart(100,1),110);
+  assert.equal(stepChart(100,-1),90);
+  assert.equal(stepChart(37,1),50);
+  assert.equal(stepChart(37,-1),33);
+  assert.equal(stepChart(300,1),300);
+  assert.equal(stepChart(10,-1),10);
+  assert.equal(fitPercent([500,1000]),50);
+  assert.equal(fitPercent([500,1000],[100,400]),25);
+  assert.equal(fitPercent([2000,1000]),100);
+  assert.equal(fitPercent([10,100000]),10);
+});
+
+test('все файлы интерфейса на месте, пропажа обнаруживается до сборки',()=>{
+  const root=path.resolve(import.meta.dirname,'..');
+  assert.deepEqual(missingFiles(root),[]);
+  const dir=fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(),'n2p-app-'));
+  try {
+    for (const f of ['public','src','desktop','server.js','package.json']) fs.cpSync(path.join(root,f),path.join(dir,f),{recursive:true});
+    fs.appendFileSync(path.join(dir,'public/app.js'),"\nimport { setupExport } from './export.js';\n");
+    assert.deepEqual(missingFiles(dir),['public/export.js']);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
+test('темы справки ссылаются на существующие темы',()=>{
+  const text=fs.readFileSync(path.resolve(import.meta.dirname,'../public/help.js'),'utf8');
+  const ids=new Set([...text.matchAll(/^  (\w+): \{$/gm)].map(m=>m[1]));
+  assert.ok(ids.has('view'));
+  for (const [,list] of text.matchAll(/related:\[([^\]]*)\]/g))
+    for (const [,id] of list.matchAll(/'(\w+)'/g)) assert.ok(ids.has(id),id);
 });
 
 test('выбор размера шрифта и восстановление после повреждённой настройки',()=>{

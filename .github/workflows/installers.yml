@@ -52,6 +52,30 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc "/DAppVersion=$version" "/DArch=${{ matrix.arch }}" packaging\windows\net2prj.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Проверка установленного приложения
+        if: matrix.arch == 'x64'
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\*-x64-setup.exe).FullName
+          $dir = "$env:RUNNER_TEMP\NET2PRJ установленный"
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/NORESTART',"/DIR=`"$dir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup.exe: $($p.ExitCode)" }
+          node packaging/smoke.mjs --app "$dir" --out dist/smoke/setup
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Проверка переносной версии
+        if: matrix.arch == 'x64'
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-ChildItem dist\*-x64-portable.zip).FullName "$env:RUNNER_TEMP\portable"
+          node packaging/smoke.mjs --app "$env:RUNNER_TEMP\portable\NET2PRJ" --out dist/smoke/portable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v5
+        if: always() && matrix.arch == 'x64'
+        with:
+          name: smoke-windows-x64
+          path: dist/smoke
       - uses: actions/upload-artifact@v5
         with:
           name: windows-${{ matrix.arch }}
@@ -67,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
-        with: { path: out, merge-multiple: true }
+        with: { path: out, merge-multiple: true, pattern: '{macos,windows-*}' }
       - name: Выпуск
         env:
           GH_TOKEN: ${{ github.token }}

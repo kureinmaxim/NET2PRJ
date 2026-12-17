@@ -1,15 +1,17 @@
 import {toDay,fromDay,effectiveDates,STATUS} from './plan.js';
 import {pointType,trace} from './compare.js';
 import {showHours,totalHours} from './effort.js';
+import {fitPercent} from './display.js';
 
 const months=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
 
 export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
-  const {S,esc,fmtFull,problemsOf,openTaskDialog,switchView}=ctx;
+  const {S,esc,fmtFull,problemsOf,openTaskDialog,switchView,chart}=ctx;
   const prevScroll=main.querySelector('.yearGrid');
   const offset=[prevScroll?.scrollLeft||0,prevScroll?.scrollTop||0];
   const eff=S.an.eff, leaves=S.ptasks.filter(t=>!eff.get(t.id).summary);
   if (!leaves.length) {
+    chart.use();
     main.innerHTML='<div class="blank"><button data-act="new-task">Добавить работу</button></div>'; return;
   }
   const baseEff=effectiveDates(baseline?.tasks||[]);
@@ -36,14 +38,23 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
   const d1=full?toDay((year(last)+1)+'-01-01'):Date.UTC(year(last),until.getUTCMonth()+1,1)/86400000;
   const pos=d=>100*(d-d0)/(d1-d0);
   const span=(s,f)=>`left:${pos(s)}%;width:${pos(f+1)-pos(s)}%`;
-  let grid='',axis='',num=0;
-  for(let d=d0;d<d1;) {
+  // Ширина столбца названий и свободное место зависят от окна и шрифта — измеряем их до отрисовки.
+  main.innerHTML='<section class="annual"><div class="yearGrid" style="overflow-y:scroll"><i class="probe"></i></div></section>';
+  const probe=main.querySelector('.probe');
+  const room=probe.parentElement.clientWidth-probe.offsetWidth;
+  const num=(year(d1-1)-year(d0))*12+new Date((d1-1)*86400000).getUTCMonth()-new Date(d0*86400000).getUTCMonth()+1;
+  const whole=Math.max(440,num*42,room); // при 100% календарь занимает всё свободное место
+  const scale=chart.use('annual',()=>fitPercent([room,whole]));
+  const calendar=Math.round(whole*scale), font=parseFloat(getComputedStyle(document.documentElement).fontSize)/13;
+  const everyMonth=[1,2,3,4,6,12].find(n=>calendar/num*n>=(full?30:46)*font)||12;
+  let grid='',axis='';
+  for(let d=d0,i=0;d<d1;i++) {
     const m=new Date(d*86400000).getUTCMonth();
     const next=Date.UTC(year(d),m+1,1)/86400000;
     const style=span(d,next-1);
     grid+=`<i style="${style}" class="${m%3===0?'quarter':''}"></i>`;
-    axis+=`<span style="${style}">${months[m]}${!full?' '+String(year(d)).slice(-2):''}</span>`;
-    num++;d=next;
+    axis+=`<span style="${style}" class="${everyMonth>1?'sparse':''}">${i%everyMonth?'':months[m]+(!full?' '+String(year(d)).slice(-2):'')}</span>`;
+    d=next;
   }
   const td=toDay(S.today);
   if (td>=d0&&td<d1) grid+=`<i class="todayLine" style="left:${pos(td)}%"></i>`;
@@ -52,8 +63,9 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
     if(!list.length) return '';
     const lanes=[];
     const pins=list.map(t=>{
-      const x=Math.max(2.7,Math.min(97.3,pos(toDay(t.finish)+.5)));
-      let level=lanes.findIndex(p=>x-p>Math.min(5.2,2500/Math.max(1,main.clientWidth*.53)));
+      const edge=Math.min(50,1300/calendar); // половина ширины метки
+      const x=Math.max(edge,Math.min(100-edge,pos(toDay(t.finish)+.5)));
+      let level=lanes.findIndex(p=>x-p>2500/calendar);
       if(level<0) level=lanes.length;
       lanes[level]=x;
       const label=t.name.match(/^(?:ДТ|КТ)\d+\.(\d+)/i)?.[1]||t.finish.slice(8);
@@ -123,7 +135,7 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
       <button data-details aria-pressed="${!!state.detail}" class="${state.detail?'active':''}">Подробно</button>
       <button data-fold="all">${state.fold.size?'Раскрыть':'Свернуть'}</button></div>
     ${selected?`<div class="traceInfo">Цепочка · ${esc(S.byId.get(selected)?.name)} <b>До · ${pred.size}</b><b>После · ${succ.size}</b><button data-filter="all">Сбросить ×</button></div>`:''}
-    <div class="yearGrid"><div class="yearInner" style="--calendar:${Math.max(440,num*42)}px">
+    <div class="yearGrid"><div class="yearInner" style="--calendar:${calendar}px;--chart:${scale}">
       <div class="yhead"><div class="yrow axisRow"><div class="yname"><small>Код</small><div>Структура работ</div><span class="amount">Часы</span><span>Готово</span></div><div class="yaxis">${axis}</div></div>${tracks}</div>
       <div class="ybody"><div class="ygrid">${grid}</div>${lines||'<p class="blank">По этому фильтру работ нет.</p>'}</div>
     </div></div>
