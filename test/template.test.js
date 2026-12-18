@@ -39,7 +39,11 @@ test('Гант ссылается только на свои листы, наз�
   const book=excelBook(plan);
   const sheet=await book.file('xl/worksheets/sheet3.xml').async('string');
   assert.match(sheet,/&amp;'Структура'!D5/);
-  assert.match(sheet,/conditionalFormatting sqref="G5:[A-Z]+88"/);
+  assert.match(sheet,/conditionalFormatting sqref="G5:AP88"/);
   assert.match(sheet,/=1\+2 &lt;тест&gt;/);
+  assert.match(sheet,/paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="1"/);
+  assert.match(sheet,/zoomScale="62"/);
+  assert.match(sheet,/Янв.*Дек/);
+  assert.match(sheet,/DAY\(G\$4\)=21/);
   assert.doesNotMatch(sheet,/<f>1\+2/);
 });
