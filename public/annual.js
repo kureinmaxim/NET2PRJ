@@ -108,6 +108,14 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
     const bar=t.milestone?`<i class="diamond ${type}" style="left:${pos(e.finish+.5)}%"></i>`:
       `<i class="duration" style="${span(e.start,e.finish)}"><b style="width:${e.progress}%"></b></i>`;
     const moved=base&&(base.start!==e.start||delta);
+    const barStart=pos(e.start), barEnd=t.milestone?pos(e.finish+.5):pos(e.finish+1);
+    const tone=delta<0?'early':'late';
+    const place=!delta?'':barEnd<=86?'after':barStart>=14?'before':'edge';
+    const deltaTag=!delta?'':place==='after'
+      ?`<em class="delta ${tone} after" style="left:${barEnd}%">${delta>0?'+':''}${delta} дн.</em>`
+      :place==='before'
+        ?`<em class="delta ${tone} before" style="right:${100-barStart}%">${delta>0?'+':''}${delta} дн.</em>`
+        :`<em class="delta ${tone} edge" style="right:${Math.max(.4,100-barEnd)}%">${delta>0?'+':''}${delta} дн.</em>`;
     return `<div class="yrow work ${e.summary?'group':''} ${late?'risk':''} ${path} ${t.status}" title="${hint}">
       <div class="yname"><small>${wbs}</small><div style="padding-left:${Math.min(depth,5)*11}px">
         ${e.summary?`<button data-fold="${t.id}" aria-label="Свернуть или раскрыть">${state.fold.has(t.id)&&!filtering?'▸':'▾'}</button>`:'<span class="indent"></span>'}
@@ -115,12 +123,12 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
         ${linked.has(t.id)?`<button data-trace="${t.id}" title="Показать цепочку связей" aria-label="Цепочка связей">⇄</button>`:''}
         ${late?'<b class="hot">!</b>':''}</div>
         <span class="amount">${e.summary||t.milestone||!t.hours?'':showHours(totalHours(t))}</span><span>${e.progress}%</span></div>
-      <button class="ybar" data-edit="${t.id}" aria-label="${hint}">${bar}
+      <button class="ybar ${place==='edge'?'has-edge':''}" data-edit="${t.id}" aria-label="${hint}">${bar}
       ${moved?`<i class="ghostbar" style="${span(base.start,base.finish)}"></i>`:''}
-      ${delta?`<em style="${pos(e.finish)>83?'right:'+ (100-pos(e.finish)):'left:'+pos(e.finish)}%">${delta>0?'+':''}${delta} дн.</em>`:''}</button></div>`;
+      ${deltaTag}</button></div>`;
   }).join('');
   const filters=[['all','Все'],['jobs','Работы · '+jobs.length],['points','Вехи · '+points.length],['issues','Проблемы · '+flags.size]];
-  if (select) filters.push(['changes','Изменения · '+changed.size]);
+  if (baseline) filters.push(['changes','Изменения · '+changed.size]);
   const goal=JSON.parse(S.projects.get(S.projectId).goals||'{}')[year(start)];
   const total=jobs.reduce((n,t)=>n+totalHours(t),0);
   main.innerHTML=`<section class="annual">
@@ -139,7 +147,7 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
       <div class="yhead"><div class="yrow axisRow"><div class="yname"><small>Код</small><div>Структура работ</div><span class="amount">Часы</span><span>Готово</span></div><div class="yaxis">${axis}</div></div>${tracks}</div>
       <div class="ybody"><div class="ygrid">${grid}</div>${lines||'<p class="blank">По этому фильтру работ нет.</p>'}</div>
     </div></div>
-    <div class="yfoot"><span><i></i>План</span><span><i></i>Выполнено</span><span><i></i>Проблема</span>${select?'<span><i></i>База при переносе</span>':''}
+    <div class="yfoot"><span><i></i>План</span><span><i></i>Выполнено</span><span><i></i>Проблема</span>${baseline?'<span><i></i>База при переносе</span>':''}
       <span class="spacer"></span>${S.plinks.length?'⇄ Цепочка связей · '+S.plinks.length+' связей':'Связи работ не заданы'}</div>
   </section>`;
   const root=main.firstElementChild, gridEl=root.querySelector('.yearGrid');

@@ -4,3 +4,4 @@ node_modules/
 dist/
 packaging/.cache/
 .DS_Store
+wbs_fpga_sw_justification.*

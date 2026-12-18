@@ -117,12 +117,20 @@ export function workflow(ctx) {
   function mount(main) {
     const list=versions();
     if (state.pid!==S.projectId || state.latest!==list.at(-1)?.id) {
-      state={pid:S.projectId,latest:list.at(-1)?.id,base:list.at(-2)?.id||list[0]?.id,filter:'all',q:'',fold:new Set()};
+      const planYear=S.ptasks.length?Math.min(...S.ptasks.map(t=>+t.start.slice(0,4))):0;
+      const futureYear=planYear>+S.today.slice(0,4);
+      const defaultBase=futureYear?0:(list.at(-2)?.id||list[0]?.id||0);
+      state={pid:S.projectId,latest:list.at(-1)?.id,base:defaultBase,filter:'all',q:'',fold:new Set()};
       baseline=null;
     }
     if (S.view==='effort') return effort(main);
+    if (S.view==='changes' && !state.base && list.length) {
+      state.base=list.at(-2)?.id||list[0]?.id||0;
+      baseline=null;
+    }
     const redraw=()=>mount(main);
-    const options=list.map((s,i)=>`<option value="${s.id}" ${state.base===s.id?'selected':''}>${i+1} · ${esc(s.label)} · ${esc(s.stamp.slice(0,10))}</option>`).join('');
+    const noneOption=S.view==='annual'?`<option value="0" ${!state.base?'selected':''}>Без сравнения</option>`:'';
+    const options=list.length?noneOption+list.map((s,i)=>`<option value="${s.id}" ${state.base===s.id?'selected':''}>${i+1} · ${esc(s.label)} · ${esc(s.stamp.slice(0,10))}</option>`).join(''):'';
     const select=options?`<select id="basePlan" aria-label="Базовая версия">${options}</select>`:'';
     if (state.base && !baseline && loading!==state.base) {
       const id=loading=state.base;
@@ -132,9 +140,9 @@ export function workflow(ctx) {
         if (['annual','changes'].includes(S.view)) redraw();
       }).catch(error).finally(()=>{ if(loading===id) loading=null; });
     }
-    const diff=baseline?comparePlans(current(),baseline):[];
+    const diff=state.base&&baseline?comparePlans(current(),baseline):[];
     if (S.view==='changes') changes(main,list,select,diff);
-    else renderAnnual(main,ctx,state,redraw,select,baseline,diff);
+    else renderAnnual(main,ctx,state,redraw,select,state.base?baseline:null,diff);
     if ($('#basePlan')) $('#basePlan').onchange=e=>{ state.base=+e.target.value; baseline=null; redraw(); };
   }
 

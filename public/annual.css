@@ -79,7 +79,14 @@ aside button.on {background:#125488;box-shadow:inset 3px 0 #56cde5}
 .diamond {transform:translateX(-50%) rotate(45deg);width:var(--bar);box-shadow:none;background:currentColor}
 .complete,.done .diamond {background:var(--sea);color:white}
 .risk .duration,.risk .diamond,.pin.risk {background:#df6853;color:white;box-shadow:none}
-.ybar em {position:absolute;top:1px;white-space:nowrap;background:white;color:var(--danger);font-size:calc(11px * var(--font-scale,1));font-weight:650;font-style:normal}
+.ybar em {position:absolute;white-space:nowrap;font-size:calc(11px * var(--font-scale,1));font-weight:650;font-style:normal;pointer-events:none;border-radius:3px;padding:0 4px}
+.ybar em.late {color:var(--danger)}
+.ybar em.early {color:var(--sea)}
+.ybar em.after {top:50%;transform:translateY(-50%);margin-left:5px;background:#ffffffd9}
+.ybar em.before {top:50%;transform:translateY(-50%);margin-right:5px;background:#ffffffd9}
+.ybar em.edge {top:0;line-height:1.1;font-size:calc(10px * var(--font-scale,1));background:#fffffff0}
+.ybar.has-edge .duration {top:calc(50% - var(--bar) / 2 + 4px)}
+.ybar.has-edge .ghostbar {top:calc(50% + var(--bar) / 2 + 5px)}
 .pred .duration {background:#a290db}
 .succ .duration {background:#3fbca9}
 .chosen,.chosen .yname {background:#ffe7ae}
