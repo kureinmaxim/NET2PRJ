@@ -5,6 +5,7 @@ import { kinds, cables } from './system.js';
 import { dashboard } from './dashboard.js';
 import * as P from './plan.js';
 import { workflow } from './workflow.js';
+import { setupExport } from './report-ui.js';
 import { scheduleIssues } from './compare.js';
 import { fields, headers } from './excel.js';
 import { cents, totalHours, splitHours } from './effort.js';
@@ -69,6 +70,7 @@ const S = {
 
 const assistant = tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog,chart});
 const schedule=workflow({S,esc,fmtFull,store,api,toast,setState,switchView,openTaskDialog,assistant,problemsOf,chart});
+setupExport({S,problemsOf,actions:assistant.actions});
 assistant.actions.remove = async () => {
   const p = S.projects.get(S.projectId);
   if (!p || !confirm(`Удалить проект «${p.name}» и все его задачи (${S.ptasks.length})? Для восстановления сначала сохраните проект в файл.`)) return;
@@ -863,8 +865,8 @@ function openTaskDialog(id, preset = {}) {
     <label>План, чел.-ч за весь срок<input name="hours" type="number" min="0" step="0.01" value="${t.hours?totalHours(t)/100:''}"></label>
     <label class="check"><input type="checkbox" name="locked" ${t.locked?'checked':''}> Закрепить часы</label>`}
     <details class="full source"><summary>Реквизиты сети и факт</summary>
-      <div>${[4,26,27,29,6,7,10,11,31].map(i=>`<label>${headers[i]}<input name="src${i}" type="${[6,7,10,11].includes(i)?'date':'text'}" value="${esc(src[headers[i]])}"></label>`).join('')}</div>
-      <p>${[0,2,13,23,25].filter(i=>src[headers[i]]).map(i=>headers[i]+' · '+esc(src[headers[i]])).join('<br>')}</p>
+      <div>${[4,26,27,29,6,7,10,11,31,34,35,23].map(i=>`<label>${headers[i]}<input name="src${i}" type="${[6,7,10,11].includes(i)?'date':'text'}" value="${esc(src[headers[i]])}"></label>`).join('')}</div>
+      <p>${[0,2,13,25].filter(i=>src[headers[i]]).map(i=>headers[i]+' · '+esc(src[headers[i]])).join('<br>')}</p>
     </details>
     <div class="full"><div class="muted" style="font-size:calc(12px * var(--font-scale, 1));margin-bottom:4px">Предшественники (связь «окончание → начало»)</div>
       <div class="preds" id="preds"></div>
@@ -909,7 +911,7 @@ function openTaskDialog(id, preset = {}) {
     }
     const fd = new FormData(form);
     const body = { name: fd.get('name'), parent_id: fd.get('parent_id') || null, notes: fd.get('notes') };
-    for(const i of [4,26,27,29,6,7,10,11,31]) {
+    for(const i of [4,26,27,29,6,7,10,11,31,34,35,23]) {
       if(fd.get('src'+i)) src[headers[i]]=fd.get('src'+i); else delete src[headers[i]];
     }
     body.source=Object.keys(src).length?JSON.stringify(src):'';
@@ -1207,7 +1209,7 @@ setInterval(async () => {
   try {
     const { version } = await api('GET', '/api/version');
     setSync(true);
-    if (version !== S.data.version && !S.drag && !$('#dlg').open && !$('#wizard').open) await load();
+    if (version !== S.data.version && !S.drag && !document.querySelector('dialog[open]')) await load();
     else if (S.today !== P.todayIso()) setState(S.data); // наступил новый день
   } catch {
     setSync(false);

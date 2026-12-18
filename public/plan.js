@@ -96,7 +96,8 @@ export function orderTree(tasks) {
     [...list].sort(bySort).forEach((t, i) => {
       if (seen.has(t.id)) return;
       seen.add(t.id);
-      const wbs = prefix ? `${prefix}.${i + 1}` : String(i + 1);
+      const code=t.source && JSON.parse(t.source)['Номер в структуре'];
+      const wbs = (code && /^\d+(\.\d+)*$/.test(code)) ? code : prefix ? `${prefix}.${i + 1}` : String(i + 1);
       out.push({ task: t, depth, wbs });
       walk(kids.get(t.id) || [], depth + 1, wbs);
     });

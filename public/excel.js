@@ -1,6 +1,7 @@
 // Листы выгрузки Ганта. Читаем только значения XML, без VBA и внешних источников.
 import {orderTree, effectiveDates, fromDay, toDay, STATUS, makeCalendar, countWorkdays} from './plan.js';
 import {splitHours,cents,totalHours,hours} from './effort.js';
+import {ganttSheet,styles} from './gantt-sheet.js';
 import {projectFile} from './system.js';
 
 export const headers = ['ID объекта','Уровень','Тип объекта','Название задачи','Руководитель','Исполнитель',
@@ -8,7 +9,8 @@ export const headers = ['ID объекта','Уровень','Тип объек�
   'Фактическая дата начала','Фактическая дата завершения','Статус','Приоритет','% выполнения','Подтип проекта',
   'Цель\\Описание','Индекс','Цель проекта','Результат','Пл. стоимость','Факт. оплачено','ВидЗадачи',
   'Номер в структуре','Контрольная точка','Продолжительность','Категория исполнителя','Тип отчетного документа',
-  'Трудоемкость (план)','Трудоемкость (факт)','Загрузка, %','Причина изменения','Закрепить часы','Часы по годам'];
+  'Трудоемкость (план)','Трудоемкость (факт)','Загрузка, %','Причина изменения','Закрепить часы','Часы по годам',
+  'Код исполнителя','Начальник структурного звена','Цели по годам (год=часы)','Код проекта'];
 const norm = s=>String(s??'').trim().toLowerCase().replaceAll('ё','е').replace(/\s+/g,' ');
 export const fields = t=>t.source ? JSON.parse(t.source) : {};
 const elements = (node,name)=>Array.from(node.getElementsByTagNameNS('*',name));
@@ -102,7 +104,16 @@ export function parseSchedule(rows,edges=[],mac=false,cal=makeCalendar()) {
     stack.length=level;
     if (!level) {
       if (project) fail('в книге несколько моделей');
-      project={name,description:f[16],code:''};
+      project={name,description:f[16],code:f[37]};
+      if(f[36]){
+        const goals={};
+        for(const item of f[36].split('|')){
+          const pair=item.trim().match(/^(\d{4})\s*=\s*([\d.,]+)$/);
+          if(!pair||Object.hasOwn(goals,pair[1])) fail('ожидаются цели вида 2027=1200|2028=1500');
+          try {goals[pair[1]]=cents(pair[2]);} catch {fail('проверьте годовую цель');}
+        }
+        project.goals=JSON.stringify(goals);
+      }
       ids.set(uid,0);
       stack.push(null);
       continue;
@@ -170,6 +181,8 @@ export function nextYear(file,year) {
   };
   const name=file.project.name.replace(new RegExp('(?<!\\d)'+old+'(?!\\d)'),String(year)).replace('_'+String(old).slice(2)+'_','_'+String(year).slice(2)+'_');
   const project={...file.project,name:name===file.project.name?name+' · '+year:name};
+  if(project.goals) project.goals=JSON.stringify(Object.fromEntries(
+    Object.entries(JSON.parse(project.goals)).map(([y,n])=>[+y+year-old,n])));
   const tasks=file.tasks.map(t=>{
     const src=fields(t);
     for (const i of [6,7,10,11,19,21,25,29,31]) delete src[headers[i]];
@@ -186,8 +199,14 @@ export function sheetRows(file,cal=makeCalendar()) {
   const eff=effectiveDates(tasks);
   const vals=[...eff.values()];
   const byId=new Map(tasks.map(t=>[t.id,t.uid]));
-  const root=['model-'+(project.id||1),0,'0_Модель',project.name,'','','','',
+  let model='model-'+(project.id||1);
+  const taken=new Set(tasks.map(t=>norm(t.uid)));
+  while(taken.has(model)) model+='-';
+  const root=[model,0,'0_Модель',project.name,'','','','',
     fromDay(Math.min(...vals.map(e=>e.start))),fromDay(Math.max(...vals.map(e=>e.finish)))];
+  root[16]=project.description||'';
+  root[36]=Object.entries(JSON.parse(project.goals||'{}')).map(([y,n])=>y+'='+n/100).join('|');
+  root[37]=project.code||'';
   const rows=orderTree(tasks).map(({task:t,depth,wbs})=>{
     const e=eff.get(t.id), saved=fields(t);
     const row=headers.map(h=>saved[h]||'');
@@ -197,7 +216,7 @@ export function sheetRows(file,cal=makeCalendar()) {
     const type=e.summary?'0_ГУ':t.milestone?'Веха':'0_Работа';
     const keepType=!!t.milestone===/веха/i.test(row[2]);
     Object.assign(row,{0:t.uid,1:depth+1,2:keepType&&row[2]||type,3:t.name,5:people.find(p=>p.id===t.assignee_id)?.name||'',
-      8:start,9:finish,12:STATUS[t.status],14:t.progress,16:t.notes,19:t.result,23:wbs,24:originalPoint?1:+t.milestone,
+      8:start,9:finish,12:STATUS[t.status],14:t.progress,16:t.notes,19:t.result,23:row[23]||wbs,24:originalPoint?1:+t.milestone,
       25:unchanged&&row[25]||(t.milestone?0:countWorkdays(e.start,e.finish,cal))+' дн',28:t.hours?totalHours(t)/100:'',
       30:t.load,32:t.locked||0,33:Object.entries(hours(t)).map(([y,n])=>y+'='+n/100).join('|')});
     return row;
@@ -225,18 +244,25 @@ function worksheet(rows) {
     <autoFilter ref="A1:${col(widths.length-1)}${rows.length}"/></worksheet>`;
 }
 
-export async function downloadExcel(file,cal) {
+export function excelBook(file,cal) {
   if (!file.tasks.length) throw Error('В проекте нет работ');
   const zip=new JSZip();
   const rels=items=>`<Relationships xmlns="${ns}package/2006/relationships">${items.map(([type,path],i)=>`<Relationship Id="rId${i+1}" Type="${relNS}/${type}" Target="${path}"/>`).join('')}</Relationships>`;
-  const paths=['worksheets/sheet1.xml','worksheets/sheet2.xml','styles.xml','workbook.xml'];
-  const types=['worksheet','worksheet','styles','sheet.main'];
+  const paths=['worksheets/sheet1.xml','worksheets/sheet2.xml','worksheets/sheet3.xml','styles.xml','workbook.xml'];
+  const types=['worksheet','worksheet','worksheet','styles','sheet.main'];
   zip.file('[Content_Types].xml',`<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${paths.map((p,i)=>`<Override PartName="/xl/${p}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${types[i]}+xml"/>`).join('')}</Types>`);
   zip.file('_rels/.rels',rels([['officeDocument','xl/workbook.xml']]));
-  zip.file('xl/_rels/workbook.xml.rels',rels(paths.slice(0,3).map((p,i)=>[types[i],p])));
-  zip.file('xl/workbook.xml',`<workbook xmlns="${mainNS}" xmlns:r="${relNS}"><sheets><sheet name="Структура" sheetId="1" r:id="rId1"/><sheet name="Связи" sheetId="2" r:id="rId2"/></sheets></workbook>`);
-  zip.file('xl/styles.xml',`<styleSheet xmlns="${mainNS}"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF154566"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFill="1" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`);
-  sheetRows(file,cal).forEach((rows,i)=>zip.file('xl/'+paths[i],worksheet(rows)));
+  zip.file('xl/_rels/workbook.xml.rels',rels(paths.slice(0,4).map((p,i)=>[types[i],p])));
+  zip.file('xl/workbook.xml',`<workbook xmlns="${mainNS}" xmlns:r="${relNS}"><bookViews><workbookView activeTab="2"/></bookViews><sheets><sheet name="Структура" sheetId="1" r:id="rId1"/><sheet name="Связи" sheetId="2" r:id="rId2"/><sheet name="Гант" sheetId="3" r:id="rId3"/></sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`);
+  zip.file('xl/styles.xml',styles(mainNS));
+  const sheets=sheetRows(file,cal);
+  sheets.forEach((rows,i)=>zip.file('xl/'+paths[i],worksheet(rows)));
+  zip.file('xl/'+paths[2],ganttSheet(sheets[0],mainNS,col,safeXml));
+  return zip;
+}
+
+export async function downloadExcel(file,cal) {
+  const zip=excelBook(file,cal);
   const a=document.createElement('a');
   a.href=URL.createObjectURL(await zip.generateAsync({type:'blob',compression:'DEFLATE'}));
   a.download=file.project.name.replace(/[\\/:*?"<>|]/g,'_')+'.xlsx';

@@ -329,7 +329,7 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
     main.innerHTML=`<div class="page dash"><section class="welcome"><h1>Годовой сетевой график</h1>
       <p>Выберите выгрузку Ганта с листом «Структура». Проверьте работы, контрольные точки и связи перед сохранением.</p>
       <div class="drop">${btn('excel','Выбрать Excel','primary')} или перетащите сюда .xlsm или .xlsx</div>
-      ${btn('demo','Загрузить учебный DDS')} ${btn('wizard','Создать комплекс')} ${btn('empty','Пустой проект')} ${btn('open','Открыть файл')}</section></div>`;
+      ${btn('template','Скачать шаблон Excel')} ${btn('demo','Загрузить учебный DDS')} ${btn('wizard','Создать комплекс')} ${btn('empty','Пустой проект')} ${btn('open','Открыть файл')}</section></div>`;
     $('.drop').ondragover=e=>e.preventDefault();
     $('.drop').ondrop=e=>{e.preventDefault(); actions.excel(e.dataTransfer.files[0]);};
     $('.welcome').onclick=e=>actions[e.target.dataset.op]?.();

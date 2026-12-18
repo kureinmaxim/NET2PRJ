@@ -3,6 +3,7 @@ import {projectFile} from './system.js';
 import {comparePlans} from './compare.js';
 import {annualRows,balance,cents,showHours,hours} from './effort.js';
 import {renderAnnual} from './annual.js';
+import {trainingPlan} from './template.js';
 
 const $=s=>document.querySelector(s);
 const sum=(list,key)=>list.reduce((a,b)=>a+(b[key]||0),0);
@@ -20,7 +21,8 @@ export function workflow(ctx) {
   let state={}, baseline,loading;
   const input=$('#excelFile');
   input.onchange=()=>{ const f=input.files[0]; input.value=''; if(f) actions.excel(f); };
-  actions.xlsx=()=>download(current());
+  actions.xlsx=()=>api('GET','/api/project-file/'+S.projectId).then(download).catch(error);
+  actions.template=()=>downloadExcel(trainingPlan()).catch(error);
   actions.year=()=>{input.dataset.year='1';input.click();};
   actions.excel=async f=>{
     if(!f) {input.dataset.year=''; input.click(); return;}
@@ -70,6 +72,9 @@ export function workflow(ctx) {
           for (const t of file.tasks) {
             const prev=ids.get(t.uid);
             if (!prev) continue;
+            const src=fields(t),saved=fields(prev);
+            for(const i of [26,27,29,34,35]) if(!src[headers[i]] && saved[headers[i]]) src[headers[i]]=saved[headers[i]];
+            t.source=JSON.stringify(src);
             if (!t.hours && prev.hours && Object.keys(hours(prev)).every(y=>y>=t.start.slice(0,4)&&y<=t.finish.slice(0,4))) {
               t.hours=prev.hours;
               t.locked=prev.locked;
@@ -137,7 +142,7 @@ export function workflow(ctx) {
     const dates=t=>t?fmtFull(t.start)+' – '+fmtFull(t.finish):'—';
     main.innerHTML=`<div class="page annualPage"><div class="annualTitle"><h2>История сети</h2><button class="primary" id="newFile">Импорт Excel</button></div>
       ${list.length?`<div class="history">${list.map((s,i)=>`<div><b>${i+1} · ${esc(s.label)}</b><span>${esc(new Date(s.stamp).toLocaleString('ru'))} · ${esc(s.source||'Снимок ручных правок')}</span>
-        <button data-download="${s.id}">Скачать Excel</button></div>`).reverse().join('')}</div>
+        <button data-download="${s.id}">Excel этой версии</button></div>`).reverse().join('')}</div>
       <div class="annualTitle"><h3>Текущий план по сравнению с</h3>${select}<button id="toAnnual">На графике →</button></div>
       <p>Добавлено ${count(diff,'Добавлено')} · Изменено ${count(diff,'Изменено')} · Удалено ${count(diff,'Удалено')}</p>
       <div class="matrix"><table><thead><tr><th>Изменение</th><th>Работа</th><th>Было</th><th>Стало</th><th>Δ дней</th><th>Δ часов</th></tr></thead>

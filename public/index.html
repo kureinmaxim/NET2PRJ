@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/annual.css">
   <link rel="stylesheet" href="/help.css">
+  <link rel="stylesheet" href="/export.css">
 </head>
 <body>
   <aside>
@@ -57,11 +58,15 @@
   </header>
   <div id="projectTools">
     <button data-op="excel">↑ Импорт Excel</button>
-    <button data-op="xlsx">↓ Скачать Excel</button>
+    <button id="exportBtn" aria-haspopup="dialog" aria-controls="exportDialog" title="Экспорт и печать (Ctrl+P)">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6ZM17 11h2"/></svg>Экспорт и печать</button>
+    <button data-op="xlsx" title="Вся текущая сеть с диаграммой Ганта">↓ Скачать Excel</button>
     <button data-op="year">＋ Сеть на год</button>
+    <button id="templateCheck">Проверить шаблон</button>
     <input id="excelFile" type="file" accept=".xlsm,.xlsx" hidden>
     <span class="spacer"></span>
     <details id="extras"><summary>Другие действия</summary><div>
+    <button data-op="template">Скачать шаблон Excel</button>
     <button data-op="wizard">＋ Новый комплекс</button>
     <button data-op="open">Открыть файл</button>
     <button data-op="save">Сохранить проект</button>
@@ -103,6 +108,30 @@
   </dialog>
   <dialog id="wizard" aria-label="Новый комплекс"></dialog>
   <dialog id="dlg"></dialog>
+  <dialog id="exportDialog" aria-labelledby="exportTitle">
+    <div class="exportHead"><h2 id="exportTitle">Экспорт и печать</h2>
+      <span id="exportProject"></span><button id="exportClose" aria-label="Закрыть">×</button>
+    </div>
+    <div class="exportBody">
+      <div class="exportOptions">
+        <label>Отчёт<select id="reportType"></select></label>
+        <label id="reportYearField">Год<select id="reportYear"></select></label>
+        <label id="reportSelection"><input type="checkbox" id="reportVisible"> Только видимые строки</label>
+        <p id="reportStats" role="status"></p>
+        <button class="primary" id="reportPrint">Печать / PDF</button>
+        <small>Выберите принтер или «Сохранить как PDF». Отключите колонтитулы браузера.</small>
+        <div class="exportFiles"><button id="reportCsv">CSV</button><button id="reportPng">PNG</button></div>
+        <small id="reportNote"></small>
+        <h3>Проверка шаблона</h3>
+        <div id="templateAudit"></div>
+        <h3>Весь проект</h3>
+        <div class="exportFiles"><button id="reportExcel">Excel</button><button id="reportJson">Копия JSON</button></div>
+        <small>Excel содержит весь проект с диаграммой Ганта. В копию JSON также входят история версий и инженерные данные.</small>
+      </div>
+      <div class="exportPreview" tabindex="0" aria-label="Предпросмотр печати"></div>
+    </div>
+  </dialog>
+  <div id="reportPaper" aria-hidden="true"></div>
   <dialog id="help" aria-labelledby="helpTitle">
     <div class="helpHeader">
       <h2 id="helpTitle">Справка NET2PRJ</h2>

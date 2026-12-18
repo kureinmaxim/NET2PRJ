@@ -253,8 +253,12 @@ try {
   await sleep(1200);
   f = await p.run(frame);
   check('Закрыто свёрнутым: открывается обычный размер', near(f.w, set.w) && near(f.h, set.h) && (await p.state()).windowState === 'normal', { размер: [f.w, f.h], saved: f.saved });
+  // При дробном DPI размеры после перезапуска округляются. Сравниваем сохранённую
+  // геометрию непосредственно до и после разворачивания, по обеим координатам.
+  const normalSaved = (await p.run(frame)).saved;
   await p.bounds({ windowState: 'maximized' });
-  check('Развёрнутое окно не запоминается как обычное', JSON.parse((await p.run(frame)).saved).width === set.w, (await p.run(frame)).saved);
+  const maximizedSaved = (await p.run(frame)).saved;
+  check('Развёрнутое окно не запоминается как обычное', !!normalSaved && normalSaved === maximizedSaved, maximizedSaved);
   await p.bounds({ windowState: 'normal' });
 
   // 8. Узкое окно
