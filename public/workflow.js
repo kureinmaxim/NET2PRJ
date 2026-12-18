@@ -1,7 +1,7 @@
 import {readExcel,firstYear,nextYear,downloadExcel,fields,headers} from './excel.js';
 import {projectFile} from './system.js';
 import {comparePlans} from './compare.js';
-import {annualRows,balance,cents,showHours,hours} from './effort.js';
+import {annualRows,balance,cents,showHours,mergeImportHours} from './effort.js';
 import {renderAnnual} from './annual.js';
 import {trainingPlan} from './template.js';
 
@@ -16,13 +16,16 @@ export function workflow(ctx) {
   const current=()=>projectFile(S.projects.get(S.projectId),S.ptasks,S.plinks,S.data.people);
   const versions=()=>S.data.snapshots.filter(s=>s.project_id===S.projectId);
   const error=e=>toast(e.message,'error');
-  const download=file=>downloadExcel(file,S.cal).catch(error);
+  const download=(file,name)=>downloadExcel(file,S.cal,name).then(ok=>{ if(ok) toast('Excel сохранён'); }).catch(error);
   const actions=assistant.actions;
   let state={}, baseline,loading;
   const input=$('#excelFile');
   input.onchange=()=>{ const f=input.files[0]; input.value=''; if(f) actions.excel(f); };
-  actions.xlsx=()=>api('GET','/api/project-file/'+S.projectId).then(download).catch(error);
-  actions.template=()=>downloadExcel(trainingPlan()).catch(error);
+  actions.xlsx=()=>{
+    const p=S.projects.get(S.projectId);
+    if(p) download(()=>api('GET','/api/project-file/'+p.id),p.name);
+  };
+  actions.template=()=>download(trainingPlan());
   actions.year=()=>{input.dataset.year='1';input.click();};
   actions.excel=async f=>{
     if(!f) {input.dataset.year=''; input.click(); return;}
@@ -53,6 +56,7 @@ export function workflow(ctx) {
       <label id="yearField">Год начала<input name="year" type="number" min="1900" max="2200" value="${year+1}"></label>
       <label class="full">Название сети<input maxlength="200" name="project" required></label>
       <label class="full">Версия или причина изменения<input name="label" maxlength="250" placeholder="Например, уточнение сроков поставки"></label>
+      <label class="full check" id="keepHoursField" hidden><input type="checkbox" name="keepHours" checked> Сохранить текущие трудоёмкости из «${esc(old?.project?.name||'')}» у совпадающих работ (не перезаписывать из Excel)</label>
       <div id="importInfo" class="full"></div>
       ${warnings.length?`<details class="full note warn" open><summary>Предупреждения · ${warnings.length}</summary>${warnings.map(esc).join('<br>')}</details>`:''}
       <div id="importError" class="full hot" role="alert"></div>
@@ -61,34 +65,54 @@ export function workflow(ctx) {
     let file;
     function refresh() {
       const update=f.mode.value==='update', shift=f.mode.value==='year';
+      const mergePrev=canUpdate && (update || f.mode.value==='new');
       $('#yearField').hidden=f.year.disabled=!shift;
+      $('#keepHoursField').hidden=!mergePrev;
       f.project.readOnly=update;
       $('#importError').textContent='';
       try {
         file=shift?nextYear(original,+f.year.value):structuredClone(original);
         f.project.value=update?old.project.name:file.project.name;
         $('#commitExcel').textContent=update?'Сохранить корректировку':'Создать сеть';
-        if (update) {
+        if (mergePrev) {
           for (const t of file.tasks) {
             const prev=ids.get(t.uid);
             if (!prev) continue;
             const src=fields(t),saved=fields(prev);
             for(const i of [26,27,29,34,35]) if(!src[headers[i]] && saved[headers[i]]) src[headers[i]]=saved[headers[i]];
             t.source=JSON.stringify(src);
-            if (!t.hours && prev.hours && Object.keys(hours(prev)).every(y=>y>=t.start.slice(0,4)&&y<=t.finish.slice(0,4))) {
-              t.hours=prev.hours;
-              t.locked=prev.locked;
-            }
             for (const k of ['assembly','revision','criterion']) t[k]=prev[k];
           }
+          const keep=f.keepHours.checked;
+          const hm=mergeImportHours(file,old,S.cal,keep);
           const diff=comparePlans(file,old);
-          $('#importInfo').innerHTML=`Совпало по ID · ${matched.length}. Предыдущий план останется в «Версиях сети». Состав, назначения, статусы и связи будут взяты из файла. Заполненные ранее часы сохранятся при пустом плане часов в книге и совпадающих годах.
-            <p>Добавлено ${count(diff,'Добавлено')} · Изменено ${count(diff,'Изменено')} · Удалено ${count(diff,'Удалено')}</p>
-            <details><summary>Проверить изменения</summary>${diff.map(c=>`<p>${c.what} · ${esc((c.t||c.prev).name)} · ${c.keys.join(', ')}</p>`).join('')}</details>`;
+          const hVal=v=>v==null?'пусто':showHours(v)+' ч';
+          const hNotice=[];
+          if (hm.conflicts.length) {
+            hNotice.push(`<details class="note warn" open><summary>${keep?'В Excel указаны другие трудоёмкости (сохранены текущие)':'Трудоёмкости будут обновлены из Excel'} · ${hm.conflicts.length}</summary>`+
+              hm.conflicts.map(c=>{
+                const d=c.oldTotal!=null?c.excelTotal-c.oldTotal:null;
+                const dStr=d?` (${d>0?'+':''}${showHours(d)} ч)`:'';
+                return `<p>• <b>${esc(c.name)}</b>: сейчас ${hVal(c.oldTotal)} → в Excel ${hVal(c.excelTotal)}${dStr} · <i>будет ${hVal(c.applied)}</i></p>`;
+              }).join('')+
+              `<p>${keep?'Чтобы заменить текущие часы значениями из Excel, снимите флажок выше.':'Чтобы оставить прежние часы без изменений, поставьте флажок выше.'} `+
+              `Итого по сети: было ${showHours(hm.oldTotal)} ч → будет ${showHours(hm.newTotal)} ч.</p></details>`);
+          }
+          if (hm.removed.length) {
+            hNotice.push(`<details class="note warn" open><summary>В новом Excel отсутствуют работы с трудоёмкостью · ${hm.removed.length}</summary>`+
+              hm.removed.map(r=>`<p>• <b>${esc(r.name)}</b> · было ${showHours(r.oldTotal)} ч</p>`).join('')+`</details>`);
+          }
+          const lead=update
+            ? `Совпало по ID · ${matched.length}. Предыдущий план останется в «Версиях сети». Сохранено текущих трудоёмкостей: ${hm.preserved}.`
+            : `Будет создана отдельная сеть (текущий проект «${esc(old.project.name)}» останется нетронутым — можно сравнить и удалить старый позже). Совпало по ID · ${matched.length}, перенесено трудоёмкостей: ${hm.preserved}.`;
+          $('#importInfo').innerHTML=`${lead}
+            <p>Добавлено ${count(diff,'Добавлено')} · Изменено ${count(diff,'Изменено')} · Удалено ${count(diff,'Удалено')} · Часы: ${showHours(hm.oldTotal)} → ${showHours(hm.newTotal)} ч</p>
+            ${hNotice.join('')}
+            <details><summary>Проверить изменения (${diff.length})</summary>${diff.map(c=>`<p>${c.what} · ${esc((c.t||c.prev).name)} · ${c.keys.join(', ')}${c.hours?` (Δ ${c.hours>0?'+':''}${showHours(c.hours)} ч)`:''}</p>`).join('')}</details>`;
         } else $('#importInfo').textContent=shift?'Сохранятся месяц и день, структура, назначения, плановые часы и связи. Факт, утверждённые даты и готовность сбросятся. Проверьте выходные.':'Будет создан отдельный проект. Существующие сети сохранятся.';
       } catch(e) { file=null; $('#importError').textContent=e.message; }
     }
-    f.mode.onchange=f.year.oninput=refresh;
+    f.mode.onchange=f.year.oninput=f.keepHours.onchange=refresh;
     $('#cancelExcel').onclick=()=>dlg.close();
     form.onsubmit=async e=>{
       e.preventDefault();
@@ -163,7 +187,11 @@ export function workflow(ctx) {
     if ($('#toAnnual')) $('#toAnnual').onclick=()=>switchView('annual');
     main.firstElementChild.onclick=e=>{
       const {download:id,edit}=e.target.dataset;
-      if (id) api('GET','/api/snapshots/'+id).then(download).catch(error);
+      if (id) {
+        const p=S.projects.get(S.projectId), snap=list.find(s=>String(s.id)===String(id));
+        const name=(p?.name||'net2prj')+(snap?.label?' — '+snap.label:'');
+        download(()=>api('GET','/api/snapshots/'+id),name);
+      }
       if (edit) openTaskDialog(+edit);
     };
   }

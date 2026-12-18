@@ -2,6 +2,7 @@ import * as M from './system.js';
 import * as P from './plan.js';
 import {pointType,trace} from './compare.js';
 import {fitPercent} from './display.js';
+import {saveFile,FILE_TYPES} from './save-file.js';
 
 export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDialog,openProjectDialog,chart}) {
   const $ = s=>document.querySelector(s);
@@ -10,15 +11,6 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
   const options=(pairs,v)=>pairs.map(([k,n])=>`<option value="${esc(k)}" ${String(k)===String(v)?'selected':''}>${esc(n)}</option>`).join('');
   const types=list=>list.map(x=>[x,x]);
   const count=d=>d.blocks.reduce((n,b)=>n+b.items.reduce((m,i)=>m+(+i.qty||0),0),0);
-  const save=(data,name)=>{
-    const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-    a.download=name.replace(/[^а-яёa-z0-9._ -]/gi,'_')+'.json';
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-  };
   let busy=false;
   async function create(data,demo=false) {
     if(busy) return;
@@ -322,8 +314,15 @@ export function tools({S,esc,fmt,store,api,toast,setState,switchView,openTaskDia
   }
   async function exportCurrent() {
     const p=S.projects.get(S.projectId);
-    if(p) try { save(await api('GET','/api/project-file/'+p.id),p.name+'.net2prj'); }
-    catch(e){ toast(e.message,'error'); }
+    if(!p) return;
+    try {
+      const ok=await saveFile(
+        p.name+'.net2prj.json',
+        async ()=>new Blob([JSON.stringify(await api('GET','/api/project-file/'+p.id),null,2)],{type:'application/json'}),
+        FILE_TYPES.project,
+      );
+      if(ok) toast('Проект сохранён');
+    } catch(e){ toast(e.message,'error'); }
   }
   function home(main) {
     main.innerHTML=`<div class="page dash"><section class="welcome"><h1>Годовой сетевой график</h1>

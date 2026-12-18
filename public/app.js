@@ -7,6 +7,7 @@ import * as P from './plan.js';
 import { workflow } from './workflow.js';
 import { setupExport } from './report-ui.js';
 import { scheduleIssues } from './compare.js';
+import { saveFile, FILE_TYPES } from './save-file.js';
 import { fields, headers } from './excel.js';
 import { cents, totalHours, splitHours } from './effort.js';
 
@@ -1039,7 +1040,7 @@ function openSettings() {
       <div class="full note">Данные хранятся на сервере в одном файле <code>data/net2prj.db</code>; раз в сутки делается копия в <code>data/backups/</code>.
         Все компьютеры, открывающие один адрес сервера, видят один и тот же план — изменения подхватываются в течение нескольких секунд.</div>
       <div class="full" style="display:flex;gap:8px;flex-wrap:wrap">
-        <a href="/api/export" download><button type="button">Выгрузить всё в JSON</button></a>
+        <button type="button" id="expBtn">Выгрузить всё в JSON</button>
         <label class="check"><button type="button" id="impBtn">Загрузить из JSON…</button><input type="file" id="impFile" accept=".json,application/json" hidden></label>
       </div>
     </div>
@@ -1065,6 +1066,17 @@ function openSettings() {
     };
     scale.oninput = () => change(scale.valueAsNumber);
     $('#resetText', form).onclick = () => change(100);
+    $('#expBtn', form).addEventListener('click', async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      try {
+        const ok = await saveFile(
+          `net2prj-${day}.json`,
+          async () => new Blob([JSON.stringify(await api('GET', '/api/export'), null, 2)], { type: 'application/json' }),
+          FILE_TYPES.backup,
+        );
+        if (ok) toast('Копия базы сохранена');
+      } catch (e) { toast(e.message, 'error'); }
+    });
     $('#impBtn', form).addEventListener('click', () => $('#impFile', form).click());
     $('#impFile', form).addEventListener('change', async (e) => {
       const file = e.target.files[0];

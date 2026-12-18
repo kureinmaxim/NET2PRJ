@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {planForm,planPages} from '../public/plan-form.js';
 import {reportCsv} from '../public/reports.js';
 import {makeCalendar,orderTree,effectiveDates} from '../public/plan.js';
+import {cleanFileName,saveFile,FILE_TYPES} from '../public/save-file.js';
 
 test('План проекта исключает вехи, суммирует только работы, выявляет повторы и расхождения',()=>{
   const base={start:'2027-01-11',finish:'2027-01-12',progress:0};
@@ -32,4 +33,34 @@ test('CSV сохраняет кавычки, запятую и нейтрали�
   const csv=reportCsv({layout:[['Имя'],['Часы']],rows:[{columns:['=A1;"X"',12.5]}]});
   assert.ok(csv.startsWith('\uFEFF'));
   assert.ok(csv.includes(`"'=A1;""X""";12,5`));
+});
+
+test('saveFile очищает имя, работает с диалогом «Сохранить как» и обрабатывает отмену',async()=>{
+  assert.equal(cleanFileName('04435/27:02?.xlsx'),'04435_27_02_.xlsx');
+  let written=null, pickedOpts=null, factoryCalls=0;
+  const prevWin=globalThis.window;
+  try {
+    globalThis.window={
+      showSaveFilePicker:async(opts)=>{
+        pickedOpts=opts;
+        return {createWritable:async()=>({write:async b=>{written=b;},close:async()=>{},abort:async()=>{}})};
+      },
+    };
+    const ok=await saveFile('04435_27_02.net2prj.json',async()=>{factoryCalls++; return 'DATA';},FILE_TYPES.project);
+    assert.equal(ok,true);
+    assert.equal(pickedOpts.suggestedName,'04435_27_02.net2prj.json');
+    assert.deepEqual(pickedOpts.types,FILE_TYPES.project);
+    assert.equal(written,'DATA');
+    assert.equal(factoryCalls,1);
+
+    globalThis.window={
+      showSaveFilePicker:async()=>{const e=new Error('cancel'); e.name='AbortError'; throw e;},
+    };
+    const cancelled=await saveFile('04435_27_02.xlsx',async()=>{factoryCalls++; return 'NO';},FILE_TYPES.xlsx);
+    assert.equal(cancelled,false);
+    assert.equal(factoryCalls,1);
+  } finally {
+    if (prevWin===undefined) delete globalThis.window;
+    else globalThis.window=prevWin;
+  }
 });

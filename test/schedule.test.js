@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {headers,parseSchedule,sheetRows,nextYear,fields} from '../public/excel.js';
 import {makeCalendar} from '../public/plan.js';
 import {comparePlans,trace,scheduleIssues} from '../public/compare.js';
-import {annualRows,balance,cents,hours,splitHours} from '../public/effort.js';
+import {annualRows,balance,cents,hours,splitHours,mergeImportHours} from '../public/effort.js';
 import {openRepo} from '../src/repo.js';
 import {seedDemo} from '../src/seed.js';
 
@@ -123,4 +123,42 @@ test('архив Excel, правки, сравнение и восстановл
   assert.deepEqual(copy.projectFile(pid),repo.projectFile(pid));
   const newId=copy.addProject(repo.projectFile(pid));
   assert.equal(copy.projectFile(newId).snapshots.length,3);
+});
+
+test('mergeImportHours защищает текущие трудоёмкости и фиксирует расхождения и удаления',()=>{
+  const cal=makeCalendar();
+  const old={
+    project:{name:'04435_27_02',goals:'{"2027":60000}'},
+    tasks:[
+      {id:1,uid:'a',name:'Согласование КД',start:'2027-01-11',finish:'2027-03-31',hours:'{"2027":2000}',locked:1},
+      {id:2,uid:'b',name:'ПЛИС БФ',start:'2027-01-11',finish:'2027-12-15',hours:'{"2027":40000}',locked:0},
+      {id:3,uid:'c',name:'Удалённая работа',start:'2027-02-01',finish:'2027-02-10',hours:'{"2027":5000}',locked:0},
+    ],
+  };
+  const incoming=()=>({
+    project:{name:'04435_27_02',goals:''},
+    tasks:[
+      {id:1,uid:'a',name:'Согласование КД',start:'2027-01-11',finish:'2027-03-31',hours:'{"2027":5000}',locked:0},
+      {id:2,uid:'b',name:'ПЛИС БФ',start:'2027-01-11',finish:'2027-12-15',hours:'',locked:0},
+    ],
+  });
+  const keepFile=incoming();
+  const rKeep=mergeImportHours(keepFile,old,cal,true);
+  assert.equal(keepFile.tasks[0].hours,'{"2027":2000}');
+  assert.equal(keepFile.tasks[0].locked,1);
+  assert.equal(keepFile.tasks[1].hours,'{"2027":40000}');
+  assert.equal(keepFile.project.goals,'{"2027":60000}');
+  assert.equal(rKeep.preserved,2);
+  assert.equal(rKeep.conflicts.length,1);
+  assert.deepEqual(rKeep.conflicts[0],{uid:'a',name:'Согласование КД',oldTotal:2000,excelTotal:5000,applied:2000});
+  assert.equal(rKeep.removed.length,1);
+  assert.equal(rKeep.removed[0].oldTotal,5000);
+
+  const takeFile=incoming();
+  const rTake=mergeImportHours(takeFile,old,cal,false);
+  assert.equal(takeFile.tasks[0].hours,'{"2027":5000}');
+  assert.equal(takeFile.tasks[1].hours,'{"2027":40000}');
+  assert.equal(rTake.conflicts[0].applied,5000);
+  assert.equal(rTake.oldTotal,47000);
+  assert.equal(rTake.newTotal,45000);
 });

@@ -62,3 +62,45 @@ export function balance(rows,target) {
   let i=0;
   return rows.map(r=>({...r,next:fixed(r)?r.value:shares[i++]}));
 }
+
+/**
+ * Согласует трудоёмкости импортируемого Excel с существующим проектом old по uid.
+ * Пустые часы в Excel никогда не затирают заполненные часы существующей работы.
+ * При keepExisting=true текущие часы сохраняются, а отличия с Excel попадают в conflicts.
+ */
+export function mergeImportHours(file,old,cal,keepExisting=true) {
+  const byUid=new Map((old?.tasks||[]).map(t=>[t.uid,t]));
+  const seen=new Set(), conflicts=[], removed=[];
+  let preserved=0;
+  const carry=(t,prev)=>{
+    const map=hours(prev);
+    const same=Object.keys(map).every(y=>y>=t.start.slice(0,4)&&y<=t.finish.slice(0,4));
+    t.hours=same?prev.hours:splitHours(t,totalHours(prev),cal);
+    t.locked=prev.locked;
+  };
+  for (const t of file.tasks) {
+    const prev=byUid.get(t.uid);
+    if (!prev) continue;
+    seen.add(t.uid);
+    const hasPrev=!!prev.hours&&prev.hours!=='{}', hasNew=!!t.hours&&t.hours!=='{}';
+    const oldVal=hasPrev?totalHours(prev):null, excelVal=hasNew?totalHours(t):null;
+    if (hasPrev && !hasNew) {
+      carry(t,prev);
+      preserved++;
+    } else if (hasPrev && hasNew && oldVal!==excelVal) {
+      if (keepExisting) { carry(t,prev); preserved++; }
+      conflicts.push({uid:t.uid,name:t.name,oldTotal:oldVal,excelTotal:excelVal,applied:keepExisting?oldVal:excelVal});
+    } else if (!hasPrev && hasNew) {
+      conflicts.push({uid:t.uid,name:t.name,oldTotal:null,excelTotal:excelVal,applied:excelVal});
+    }
+  }
+  for (const prev of old?.tasks||[]) {
+    if (!seen.has(prev.uid) && prev.hours && prev.hours!=='{}' && totalHours(prev)>0) {
+      removed.push({uid:prev.uid,name:prev.name,oldTotal:totalHours(prev)});
+    }
+  }
+  if (!file.project.goals && old?.project?.goals) file.project.goals=old.project.goals;
+  const oldTotal=(old?.tasks||[]).reduce((s,t)=>s+(t.hours?totalHours(t):0),0);
+  const newTotal=file.tasks.reduce((s,t)=>s+(t.hours?totalHours(t):0),0);
+  return {preserved,conflicts,removed,oldTotal,newTotal};
+}

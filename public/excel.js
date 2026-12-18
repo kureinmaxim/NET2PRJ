@@ -3,6 +3,7 @@ import {orderTree, effectiveDates, fromDay, toDay, STATUS, makeCalendar, countWo
 import {splitHours,cents,totalHours,hours} from './effort.js';
 import {ganttSheet,styles} from './gantt-sheet.js';
 import {projectFile} from './system.js';
+import {saveFile,FILE_TYPES} from './save-file.js';
 
 export const headers = ['ID объекта','Уровень','Тип объекта','Название задачи','Руководитель','Исполнитель',
   'Утвержденная дата начала','Утвержденная дата завершения','Планируемая дата начала','Планируемая дата завершения',
@@ -261,11 +262,15 @@ export function excelBook(file,cal) {
   return zip;
 }
 
-export async function downloadExcel(file,cal) {
-  const zip=excelBook(file,cal);
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(await zip.generateAsync({type:'blob',compression:'DEFLATE'}));
-  a.download=file.project.name.replace(/[\\/:*?"<>|]/g,'_')+'.xlsx';
-  a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+export async function downloadExcel(fileOrLoader,cal,suggestedBase) {
+  const isFn=typeof fileOrLoader==='function';
+  const baseName=suggestedBase||(!isFn&&fileOrLoader?.project?.name)||'net2prj';
+  return saveFile(
+    baseName+'.xlsx',
+    async ()=>{
+      const file=isFn?await fileOrLoader():fileOrLoader;
+      return excelBook(file,cal).generateAsync({type:'blob',compression:'DEFLATE'});
+    },
+    FILE_TYPES.xlsx,
+  );
 }

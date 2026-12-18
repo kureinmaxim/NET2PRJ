@@ -1,14 +1,7 @@
 import {reportNames,reportData,reportCsv,renderPages} from './reports.js';
 import {planForm,planPages} from './plan-form.js';
 import {showHours} from './effort.js';
-
-function download(blob,name) {
-  const a=document.createElement('a');
-  a.download=name.replace(/[\\/:*?"<>|]/g,'_');
-  a.href=URL.createObjectURL(blob);
-  a.click();
-  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-}
+import {saveFile,FILE_TYPES} from './save-file.js';
 async function png(pages){
   const canvas=document.createElement('canvas');
   const ctx=canvas.getContext('2d');
@@ -90,17 +83,17 @@ export function setupExport({S,problemsOf,actions}) {
   type.onchange=year.onchange=visible.onchange=render;
   $('reportExcel').onclick=()=>actions.xlsx();
   $('reportJson').onclick=()=>actions.save();
-  $('reportCsv').onclick=()=>download(new Blob([reportCsv(report)],{type:'text/csv;charset=utf-8'}),filename+'.csv');
+  $('reportCsv').onclick=()=>saveFile(filename+'.csv',()=>new Blob([reportCsv(report)],{type:'text/csv;charset=utf-8'}),FILE_TYPES.csv).catch(e=>{note.textContent=e.message;});
   $('reportPng').onclick=async()=>{
     const batch=pages,name=filename;
     $('reportPng').disabled=true;
     try {
-      if(batch.length<=7)download(await png(batch),name+'.png');
-      else {
+      if(batch.length<=7) await saveFile(name+'.png',()=>png(batch),FILE_TYPES.png);
+      else await saveFile(name+'.zip',async()=>{
         const zip=new JSZip();
         for(const [i,svg] of batch.entries())zip.file('page-'+(i+1)+'.png',await png([svg]));
-        download(await zip.generateAsync({type:'blob'}),name+'.zip');
-      }
+        return zip.generateAsync({type:'blob'});
+      },FILE_TYPES.zip);
     } catch(e){note.textContent=e.message;}
     finally{$('reportPng').disabled=!pages.length;}
   };
