@@ -23,6 +23,7 @@ export const DEFAULT_CONFIG = {
   host: '127.0.0.1',
   keepRunning: false,
   browser: 'auto',
+  startupProjectId: null,
 };
 
 const HELP = [
@@ -31,6 +32,7 @@ const HELP = [
   'port: порт локального сервера (если занят — берётся следующий).',
   'host: "127.0.0.1" — только этот компьютер; "0.0.0.0" — открыть план другим компьютерам сети.',
   'keepRunning: true — не останавливать локальный сервер, когда окна закрыты (нужно для режима сервера).',
+  'startupProjectId: номер проекта для открытия на сетевом графике. null сохраняет обычный запуск.',
   'browser: "auto" — окно приложения через Edge/Chrome, "default" — браузер по умолчанию, или полный путь к браузеру.',
 ];
 
@@ -145,6 +147,16 @@ export function openWindow(url, browser = 'auto') {
   return detached('xdg-open', [url]);
 }
 
+// Явный выбор ярлыка имеет приоритет над настройкой в папке данных.
+export function launchUrl(url, argv, cfg) {
+  const arg = argv.find(value => /^--project-id=[1-9]\d*$/.test(value));
+  const id = arg ? Number(arg.slice('--project-id='.length)) : cfg.startupProjectId;
+  if (!Number.isSafeInteger(id) || id < 1) return url;
+  const target = new URL(url);
+  target.searchParams.set('project', String(id));
+  return target.href;
+}
+
 export async function main(argv = process.argv.slice(2)) {
   const embedded = argv.includes('--embedded');
   const noWindow = argv.includes('--no-window');
@@ -153,7 +165,8 @@ export async function main(argv = process.argv.slice(2)) {
   if (!argv.includes('--console')) setupLog(dataDir);
   const cfg = readConfig(dataDir);
   console.log(`Запуск ${APP}; данные: ${dataDir}; настройки: ${JSON.stringify(cfg)}`);
-  const show = (url) => {
+  const show = (base) => {
+    const url = launchUrl(base, argv, cfg);
     if (embedded) process.stdout.write(`NET2PRJ_URL=${url}\n`);
     else if (!noWindow) openWindow(url, cfg.browser);
   };

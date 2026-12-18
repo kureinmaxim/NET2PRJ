@@ -123,7 +123,7 @@ git tag v0.2.0 && git push origin main v0.2.0
 ```
 
   После сборки появится GitHub Release с `.dmg`, `setup.exe` и `.zip`.
-  `origin` отправляет и в GitHub, и в Forgejo; сборка идёт только в GitHub.
+  Проверьте адреса через `git remote -v`. Если Forgejo настроен отдельным удалённым репозиторием, отправьте туда ветку отдельно. Сборка идёт только в GitHub.
 
 ## Docker (NAS)
 

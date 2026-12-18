@@ -108,6 +108,13 @@ async function load() {
 }
 
 function setState(st) {
+  if (!S.data) {
+    const requested = Number(new URLSearchParams(location.search).get('project'));
+    if (requested > 0 && st.projects.some(p => p.id === requested)) {
+      S.projectId = requested;
+      S.view = 'annual';
+    }
+  }
   S.data = st;
   S.cal = P.makeCalendar(st.holidays || []);
   S.today = P.todayIso();

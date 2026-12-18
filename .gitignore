@@ -5,3 +5,10 @@ dist/
 packaging/.cache/
 .DS_Store
 wbs_fpga_sw_justification.*
+
+# Локальные рабочие выгрузки рядом с учебными файлами
+/examples/*.xlsx
+/examples/*.xlsm
+/examples/*.net2prj.json
+!/examples/NET2PRJ-template-2027.xlsx
+!/examples/NET2PRJ-rack-4.net2prj.json

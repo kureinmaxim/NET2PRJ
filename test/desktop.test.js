@@ -42,7 +42,7 @@ test('node.exe переводится в подсистему GUI', () => {
   assert.throws(() => patchSubsystemGui(Buffer.alloc(0x200)), /PE/);
 });
 
-import { windowsAppArgs } from '../desktop/launcher.mjs';
+import { windowsAppArgs, launchUrl } from '../desktop/launcher.mjs';
 import { fontPercent, restoreWindow, chartPercent, stepChart, fitPercent } from '../public/display.js';
 import { missingFiles } from '../packaging/check-app.mjs';
 
@@ -53,6 +53,16 @@ test('Windows использует локальный профиль прило�
   assert.equal(args.at(-1),'--app=http://nas:8080/#net2prj-window');
   assert.equal(windowsAppArgs('http://localhost:8080','msedge.exe',env)[0],args[0]);
   assert.notEqual(windowsAppArgs('http://nas:8080','chrome.exe',env)[0],args[0]);
+});
+
+test('Выбор сети в ярлыке, запасное значение в настройках и обычный запуск',()=>{
+  const url='http://localhost:8080/plan?lang=ru#net2prj-window';
+  const cfg={startupProjectId:12};
+  assert.equal(launchUrl(url,[],cfg),'http://localhost:8080/plan?lang=ru&project=12#net2prj-window');
+  assert.equal(launchUrl(url,['--project-id=42'],cfg),'http://localhost:8080/plan?lang=ru&project=42#net2prj-window');
+  assert.equal(launchUrl(url,['--project-id=oops'],{}),url);
+  assert.equal(launchUrl(url,[],{startupProjectId:-1}),url);
+  assert.equal(launchUrl(url,[],DEFAULT_CONFIG),url);
 });
 
 function fakeWindow(over={}) {

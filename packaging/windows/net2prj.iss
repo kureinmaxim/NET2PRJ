@@ -64,7 +64,7 @@ Type: filesandordirs; Name: "{app}\app"
 Name: "{group}\NET2PRJ"; Filename: "{app}\runtime\NET2PRJ.exe"; Parameters: """{app}\app\desktop\launcher.mjs"""; WorkingDir: "{app}"; IconFilename: "{app}\NET2PRJ.ico"
 Name: "{group}\Папка данных NET2PRJ"; Filename: "{userappdata}\NET2PRJ"
 Name: "{group}\Удалить NET2PRJ"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\NET2PRJ"; Filename: "{app}\runtime\NET2PRJ.exe"; Parameters: """{app}\app\desktop\launcher.mjs"""; WorkingDir: "{app}"; IconFilename: "{app}\NET2PRJ.ico"; Tasks: desktopicon
+Name: "{autodesktop}\NET2PRJ"; Filename: "{app}\runtime\NET2PRJ.exe"; Parameters: """{app}\app\desktop\launcher.mjs"""; WorkingDir: "{app}"; IconFilename: "{app}\NET2PRJ.ico"; Tasks: desktopicon; Check: NeedDesktopShortcut
 Name: "{userstartup}\NET2PRJ (сервер)"; Filename: "{app}\runtime\NET2PRJ.exe"; Parameters: """{app}\app\desktop\launcher.mjs"" --no-window"; WorkingDir: "{app}"; IconFilename: "{app}\NET2PRJ.ico"; Tasks: autostart
 
 [Run]
@@ -77,6 +77,25 @@ Filename: "{cmd}"; Parameters: "/c taskkill /f /im NET2PRJ.exe"; Flags: runhidde
 var
   ModePage: TInputOptionWizardPage;
   ServerPage: TInputQueryWizardPage;
+
+// При обновлении на месте сохраняем ярлык целиком, включая пользовательские параметры.
+function NeedDesktopShortcut(): Boolean;
+var
+  LinkPath: String;
+  Shell, Shortcut: Variant;
+begin
+  LinkPath := ExpandConstant('{autodesktop}\NET2PRJ.lnk');
+  Result := not FileExists(LinkPath);
+  if Result then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(LinkPath);
+    Result := CompareText(Shortcut.TargetPath, ExpandConstant('{app}\runtime\NET2PRJ.exe')) <> 0;
+  except
+    Log('Не удалось прочитать ярлык NET2PRJ. Оставляем его без изменений.');
+    Result := False;
+  end;
+end;
 
 function ConfigPath(): String;
 begin
