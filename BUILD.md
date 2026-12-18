@@ -94,7 +94,7 @@ Node от этого становится недействительной; Smar
 Шаг 2 — установщик (на Windows с Inno Setup 6):
 
 ```powershell
-& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.3 /DArch=x64 packaging\windows\net2prj.iss
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.4 /DArch=x64 packaging\windows\net2prj.iss
 ```
 
 Установщик ([packaging/windows/net2prj.iss](packaging/windows/net2prj.iss)):

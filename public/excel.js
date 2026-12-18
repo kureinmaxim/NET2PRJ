@@ -86,6 +86,7 @@ export function parseSchedule(rows,edges=[],mac=false,cal=makeCalendar()) {
   if(ix[28]<0) ix[28]=cols.findIndex(h=>/^(трплан|трудоемкость.*план|план.*трудоемкость)/.test(h));
   for (const i of [0,1,2,3,8,9]) if (ix[i]<0) throw Error('Нет столбца «'+headers[i]+'»');
   const tasks=[], people=[], links=[], warnings=[], stack=[], ids=new Map();
+  const codes=new Map();
   let project;
   for (const [j,row] of rows.slice(pos+1).entries()) {
     const line=row.line||pos+j+2;
@@ -137,6 +138,10 @@ export function parseSchedule(rows,edges=[],mac=false,cal=makeCalendar()) {
     // В выгрузке есть работы с нулевой длительностью и трудоёмкостью. Не смешиваем их с ДТ и КТ.
     const milestone=Number(!/^(?:0_)?работа$/i.test(f[2]) && (/^(1|true|да)$/i.test(f[24]) || /веха/i.test(f[2])));
     if (milestone && start!==finish) fail('у вехи разные даты');
+    if(f[23]){
+      if(codes.has(f[23])) warnings.push('Строки '+codes.get(f[23])+' и '+line+' — повтор номера '+f[23]+'. Проверьте «Номер в структуре» в Excel.');
+      else codes.set(f[23],line);
+    }
     const source=Object.fromEntries(headers.map((h,i)=>[h,f[i]]).filter(([,v])=>v));
     const task={id:tasks.length+1,uid,name,parent_id:stack.at(-1)?.id??null,sort:tasks.length,
       start,finish,milestone,progress:status==='done'?100:Math.round(progress),status,

@@ -8,6 +8,17 @@
 #extras button {text-align:left;padding:9px}
 #projectTools [data-op=remove] {margin:0}
 .source>div {display:grid;grid-template-columns:1fr 1fr;gap:9px}
+#dlg:has(.hourReview) {width:min(920px,96vw)}
+.hourReview {padding:12px;background:#f3f7fc;border:1px solid var(--line);border-radius:8px}
+.hourButtons {display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.hourGrid {max-height:32vh;overflow:auto;background:white}
+.hourGrid table {width:100%;font-variant-numeric:tabular-nums}
+.hourGrid th {position:sticky;top:0;background:#e1edf8}
+.hourGrid td,.hourGrid th {padding:7px;text-align:right;white-space:nowrap}
+.hourGrid td:first-child,.hourGrid th:first-child {text-align:left;white-space:normal;min-width:145px}
+.hourGrid small {display:block;color:var(--muted)}
+.hourGrid td:nth-child(4) {font-weight:700}
+.hourChange {background:#fff3da}
 .source p,.preview {line-height:1.55;overflow-wrap:anywhere}
 .drop {margin:24px 0;padding:30px;background:#ecf6fb;border:1px dashed #5b99bc;border-radius:10px;text-align:center}
 .drop button {margin-right:12px}
@@ -44,7 +55,7 @@ aside button.on {background:#125488;box-shadow:inset 3px 0 #56cde5}
 .yname .workName {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .yname .workName.expanded {white-space:normal;overflow-wrap:anywhere;padding-block:6px;line-height:1.4}
 .workName.expanded .subline {display:block;font-size:.88rem;color:var(--muted);text-align:left;width:auto;font-weight:400}
-.risk .workName.expanded .subline {color:var(--danger)}
+.pastDue .workName.expanded .subline {color:var(--danger)}
 .yname button:hover {color:var(--accent);text-decoration:underline}
 .indent,[data-fold]:not([data-fold=all]) {display:inline-block;flex:none;width:18px}
 [data-trace] {color:#087b98;font-size:1.3rem}
@@ -78,10 +89,13 @@ aside button.on {background:#125488;box-shadow:inset 3px 0 #56cde5}
 .ghostbar {top:calc(50% + var(--bar) / 2 + 2px);background:#77899a;box-shadow:none;height:3px}
 .diamond {transform:translateX(-50%) rotate(45deg);width:var(--bar);box-shadow:none;background:currentColor}
 .complete,.done .diamond {background:var(--sea);color:white}
-.risk .duration,.risk .diamond,.pin.risk {background:#df6853;color:white;box-shadow:none}
+.warningMark {color:#956300}
+.work.later .duration,.work.later .diamond,.pin.later,.yfoot i.laterKey {background:#ee942b;color:#392104;box-shadow:none}
+.work.earlier .duration,.work.earlier .diamond,.pin.earlier,.yfoot i.earlierKey {background:#31a879;color:#062e21;box-shadow:none}
+.work.pastDue .duration,.work.pastDue .diamond,.pin.pastDue {background:#cf4232;color:white;box-shadow:none}
 .ybar em {position:absolute;white-space:nowrap;font-size:calc(11px * var(--font-scale,1));font-weight:650;font-style:normal;pointer-events:none;border-radius:3px;padding:0 4px}
-.ybar em.late {color:var(--danger)}
-.ybar em.early {color:var(--sea)}
+.ybar em.later,.laterText,.filters [data-filter=later] {color:#9a4c00}
+.ybar em.earlier,.earlierText,.filters [data-filter=earlier] {color:#006842}
 .ybar em.after {top:50%;transform:translateY(-50%);margin-left:5px;background:#ffffffd9}
 .ybar em.before {top:50%;transform:translateY(-50%);margin-right:5px;background:#ffffffd9}
 .ybar em.edge {top:0;line-height:1.1;font-size:calc(10px * var(--font-scale,1));background:#fffffff0}
@@ -93,8 +107,8 @@ aside button.on {background:#125488;box-shadow:inset 3px 0 #56cde5}
 .yfoot {border-top:1px solid var(--line);font-size:.91rem;color:var(--muted)}
 .yfoot i {display:inline-block;width:17px;height:7px;border-radius:2px;background:#75b2e6;margin-right:5px}
 .yfoot span:nth-child(2) i {background:var(--sea)}
-.yfoot span:nth-child(3) i {background:#df6853}
-.yfoot span:nth-child(4) i {background:#77899a;height:3px}
+.yfoot span:nth-child(3) i {background:#cf4232}
+.yfoot i.baseKey {background:#77899a;height:3px}
 .annualPage {padding:18px 22px}
 .annualPage .annualTitle {padding:4px 0 12px}
 .annualPage table,.history {background:white}

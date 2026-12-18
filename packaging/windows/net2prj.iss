@@ -1,6 +1,6 @@
 ﻿; NET2PRJ — установщик для Windows (Inno Setup 6).
 ; Сначала: node packaging\build.mjs win --arch x64
-; Затем:   iscc /DAppVersion=1.0.3 /DArch=x64 packaging\windows\net2prj.iss
+; Затем:   iscc /DAppVersion=1.0.4 /DArch=x64 packaging\windows\net2prj.iss
 ; Результат: dist\NET2PRJ-<версия>-windows-<arch>-setup.exe
 ;
 ; Установка без прав администратора (в %LOCALAPPDATA%\Programs\NET2PRJ),

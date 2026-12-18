@@ -1,5 +1,5 @@
 import {toDay,fromDay,effectiveDates,STATUS} from './plan.js';
-import {pointType,trace} from './compare.js';
+import {pointType,trace,finishShifts} from './compare.js';
 import {showHours,totalHours} from './effort.js';
 import {fitPercent} from './display.js';
 
@@ -17,11 +17,16 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
   const baseEff=effectiveDates(baseline?.tasks||[]);
   const before=new Map(baseline?.tasks.map(t=>[t.uid,baseEff.get(t.id)]));
   const changed=new Set(diff.filter(c=>c.t).map(c=>c.t.id));
+  const shifts=finishShifts(leaves,eff,before);
+  const overdue=new Set(leaves.filter(t=>S.an.overdue.has(t.id)).map(t=>t.id));
+  const tone=id=>overdue.has(id)?'pastDue':shifts.get(id)?.tone||'';
+  const shiftText=id=>{
+    const s=shifts.get(id);
+    return s?'Окончание '+fmtFull(s.from)+' → '+fmtFull(s.to)+' · на '+Math.abs(s.delta)+' календ. дн. '+(s.delta>0?'позже':'раньше')+' базы':'';
+  };
   const flags=new Map();
   for(const t of leaves) {
     const issues=problemsOf(t).map(p=>p.text);
-    const base=before.get(t.uid);
-    if (base && eff.get(t.id).finish>base.finish) issues.push('Позже базы на '+(eff.get(t.id).finish-base.finish)+' дн.');
     if (issues.length) flags.set(t.id,issues);
   }
   const jobs=leaves.filter(t=>!t.milestone), points=leaves.filter(t=>t.milestone);
@@ -69,8 +74,8 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
       if(level<0) level=lanes.length;
       lanes[level]=x;
       const label=t.name.match(/^(?:ДТ|КТ)\d+\.(\d+)/i)?.[1]||t.finish.slice(8);
-      const hint=esc(t.name+' · '+fmtFull(t.finish)+' · '+STATUS[t.status]);
-      return `<button data-edit="${t.id}" class="pin ${type} ${flags.has(t.id)?'risk':t.status==='done'?'complete':''}" title="${hint}" aria-label="${hint}" style="left:${x}%;top:${level*26+3}px">${esc(label)}</button>`;
+      const hint=esc(t.name+' · '+fmtFull(t.finish)+' · '+STATUS[t.status]+(shiftText(t.id)?' · '+shiftText(t.id):'')+(flags.has(t.id)?' · '+flags.get(t.id).join(' · '):''));
+      return `<button data-edit="${t.id}" class="pin ${type} ${tone(t.id)||(t.status==='done'?'complete':'')}" title="${hint}" aria-label="${hint}" style="left:${x}%;top:${level*26+3}px">${esc(label)}</button>`;
     }).join('');
     return `<div class="yrow rail"><div class="yname"><i class="key ${type}"></i>${title} <b>${list.length}</b></div><div class="ypins" style="height:${lanes.length*26+6}px">${pins}</div></div>`;
   }).join('');
@@ -79,6 +84,7 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
   const criterion=t=>{
     const search=[t.name,S.people.get(t.assignee_id)?.name,STATUS[t.status],...(flags.get(t.id)||[])].join(' ').toLowerCase();
     return search.includes(state.q.trim().toLowerCase()) && (state.filter==='all' ||
+      state.filter==='overdue' && overdue.has(t.id) || shifts.get(t.id)?.tone===state.filter ||
       state.filter==='issues' && flags.has(t.id) || state.filter==='changes' && changed.has(t.id) ||
       state.filter==='points' && t.milestone || state.filter==='jobs' && !t.milestone&&!eff.get(t.id).summary ||
       state.filter==='path' && (t.id===selected||pred.has(t.id)||succ.has(t.id)));
@@ -98,37 +104,40 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
   const linked=new Set(S.plinks.flatMap(l=>[l.from_id,l.to_id]));
   const lines=rows.map(({task:t,wbs,depth})=>{
     const e=eff.get(t.id), base=before.get(t.uid), issues=flags.get(t.id)||[];
-    const late=issues.length>0, delta=base?e.finish-base.finish:0;
+    const shift=shifts.get(t.id), delta=shift?.delta||0;
     const path=t.id===selected?'chosen':pred.has(t.id)?'pred':succ.has(t.id)?'succ':'';
-    const hint=esc([wbs+' '+t.name,fmtFull(e.start)+' – '+fmtFull(e.finish),S.people.get(t.assignee_id)?.name,...issues].filter(Boolean).join('\n'));
+    const hint=esc([wbs+' '+t.name,fmtFull(e.start)+' – '+fmtFull(e.finish),S.people.get(t.assignee_id)?.name,shiftText(t.id),...issues].filter(Boolean).join('\n'));
     const dates=fmtFull(e.start).slice(0,5)+' – '+fmtFull(e.finish).slice(0,5);
-    const subtitle=state.filter==='issues'&&issues.length?issues.join(' · '):state.detail?
+    const subtitle=['issues','overdue'].includes(state.filter)&&issues.length?issues.join(' · '):
+      shift&&['later','earlier'].includes(state.filter)?shiftText(t.id):state.detail?
       [dates,S.people.get(t.assignee_id)?.name,e.summary?'':STATUS[t.status]].filter(Boolean).join(' · '):'';
     const type=pointType(t);
     const bar=t.milestone?`<i class="diamond ${type}" style="left:${pos(e.finish+.5)}%"></i>`:
       `<i class="duration" style="${span(e.start,e.finish)}"><b style="width:${e.progress}%"></b></i>`;
-    const moved=base&&(base.start!==e.start||delta);
+    const moved=base&&(base.start!==e.start||base.finish!==e.finish);
     const barStart=pos(e.start), barEnd=t.milestone?pos(e.finish+.5):pos(e.finish+1);
-    const tone=delta<0?'early':'late';
     const place=!delta?'':barEnd<=86?'after':barStart>=14?'before':'edge';
     const deltaTag=!delta?'':place==='after'
-      ?`<em class="delta ${tone} after" style="left:${barEnd}%">${delta>0?'+':''}${delta} дн.</em>`
+      ?`<em class="delta ${shift.tone} after" style="left:${barEnd}%">${delta>0?'+':''}${delta} дн.</em>`
       :place==='before'
-        ?`<em class="delta ${tone} before" style="right:${100-barStart}%">${delta>0?'+':''}${delta} дн.</em>`
-        :`<em class="delta ${tone} edge" style="right:${Math.max(.4,100-barEnd)}%">${delta>0?'+':''}${delta} дн.</em>`;
-    return `<div class="yrow work ${e.summary?'group':''} ${late?'risk':''} ${path} ${t.status}" title="${hint}">
+        ?`<em class="delta ${shift.tone} before" style="right:${100-barStart}%">${delta>0?'+':''}${delta} дн.</em>`
+        :`<em class="delta ${shift.tone} edge" style="right:${Math.max(.4,100-barEnd)}%">${delta>0?'+':''}${delta} дн.</em>`;
+    return `<div class="yrow work ${e.summary?'group':''} ${tone(t.id)} ${path} ${t.status}" title="${hint}">
       <div class="yname"><small>${wbs}</small><div style="padding-left:${Math.min(depth,5)*11}px">
         ${e.summary?`<button data-fold="${t.id}" aria-label="Свернуть или раскрыть">${state.fold.has(t.id)&&!filtering?'▸':'▾'}</button>`:'<span class="indent"></span>'}
         <button class="workName ${subtitle?'expanded':''}" data-edit="${t.id}">${esc(t.name)}${subtitle?`<span class="subline">${esc(subtitle)}</span>`:''}</button>
         ${linked.has(t.id)?`<button data-trace="${t.id}" title="Показать цепочку связей" aria-label="Цепочка связей">⇄</button>`:''}
-        ${late?'<b class="hot">!</b>':''}</div>
+        ${issues.length?`<b class="${overdue.has(t.id)?'hot':'warningMark'}">!</b>`:''}</div>
         <span class="amount">${e.summary||t.milestone||!t.hours?'':showHours(totalHours(t))}</span><span>${e.progress}%</span></div>
       <button class="ybar ${place==='edge'?'has-edge':''}" data-edit="${t.id}" aria-label="${hint}">${bar}
       ${moved?`<i class="ghostbar" style="${span(base.start,base.finish)}"></i>`:''}
       ${deltaTag}</button></div>`;
   }).join('');
-  const filters=[['all','Все'],['jobs','Работы · '+jobs.length],['points','Вехи · '+points.length],['issues','Проблемы · '+flags.size]];
-  if (baseline) filters.push(['changes','Изменения · '+changed.size]);
+  const filters=[['all','Все'],['jobs','Работы · '+jobs.length],['points','Вехи · '+points.length],['overdue','Просрочено · '+overdue.size],['issues','Проблемы · '+flags.size]];
+  if (baseline) {
+    const later=[...shifts.values()].filter(s=>s.delta>0).length;
+    filters.push(['later','Позже базы · '+later],['earlier','Раньше базы · '+(shifts.size-later)],['changes','Изменения · '+changed.size]);
+  }
   const goal=JSON.parse(S.projects.get(S.projectId).goals||'{}')[year(start)];
   const total=jobs.reduce((n,t)=>n+totalHours(t),0);
   main.innerHTML=`<section class="annual">
@@ -147,7 +156,7 @@ export function renderAnnual(main,ctx,state,redraw,select,baseline,diff) {
       <div class="yhead"><div class="yrow axisRow"><div class="yname"><small>Код</small><div>Структура работ</div><span class="amount">Часы</span><span>Готово</span></div><div class="yaxis">${axis}</div></div>${tracks}</div>
       <div class="ybody"><div class="ygrid">${grid}</div>${lines||'<p class="blank">По этому фильтру работ нет.</p>'}</div>
     </div></div>
-    <div class="yfoot"><span><i></i>План</span><span><i></i>Выполнено</span><span><i></i>Проблема</span>${baseline?'<span><i></i>База при переносе</span>':''}
+    <div class="yfoot"><span><i></i>План</span><span><i></i>Выполнено</span><span><i></i>Просрочено</span>${baseline?'<span><i class="baseKey"></i>База</span><span><i class="laterKey"></i>+ дн. позже базы</span><span><i class="earlierKey"></i>− дн. раньше базы</span>':''}
       <span class="spacer"></span>${S.plinks.length?'⇄ Цепочка связей · '+S.plinks.length+' связей':'Связи работ не заданы'}</div>
   </section>`;
   const root=main.firstElementChild, gridEl=root.querySelector('.yearGrid');

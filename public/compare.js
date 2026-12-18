@@ -1,4 +1,4 @@
-import {toDay,childrenMap} from './plan.js';
+import {toDay,childrenMap,orderTree} from './plan.js';
 import {totalHours} from './effort.js';
 import {fields,headers} from './excel.js';
 
@@ -6,6 +6,7 @@ export function comparePlans(current,base) {
   const old=new Map(base.tasks.map(t=>[t.uid,t]));
   const changes=[];
   function attributes(file) {
+    const codes=new Map(orderTree(file.tasks).map(r=>[r.task.id,r.wbs]));
     const ids=new Map(file.tasks.map(t=>[t.id,t.uid]));
     const names=new Map(file.people.map(p=>[p.id,p.name]));
     const preds=new Map();
@@ -15,11 +16,11 @@ export function comparePlans(current,base) {
     }
     return t=>[t.name,t.start,t.finish,t.progress,t.status,names.get(t.assignee_id)||'',t.hours||'',ids.get(t.parent_id),
       (preds.get(t.id)||[]).sort().join(),+t.milestone,t.result||'',t.notes||'',t.load??100,
-      ...[4,6,7,10,11,27,29,31].map(i=>fields(t)[headers[i]]||'')];
+      ...[4,6,7,10,11,27,29,31].map(i=>fields(t)[headers[i]]||''),codes.get(t.id)];
   }
   const before=attributes(base),after=attributes(current);
   const labels=['Название','Начало','Окончание','Готовность','Статус','Исполнитель','Часы','Этап','Связи','Веха','Результат','Описание','Загрузка',
-    'Руководитель','Утв. начало','Утв. окончание','Факт начала','Факт окончания','Документ','Факт часов','Причина'];
+    'Руководитель','Утв. начало','Утв. окончание','Факт начала','Факт окончания','Документ','Факт часов','Причина','Номер в структуре'];
   for(const t of current.tasks) {
     const prev=old.get(t.uid);
     old.delete(t.uid);
@@ -33,6 +34,18 @@ export function comparePlans(current,base) {
   }
   for(const prev of old.values()) changes.push({prev,what:'Удалено',keys:[]});
   return changes;
+}
+
+// Сравниваем окончания по устойчивому ID. Просрочка считается отдельно, на сегодня.
+export function finishShifts(leaves,eff,before) {
+  const shifts=new Map();
+  for(const t of leaves){
+    const base=before.get(t.uid);
+    if(!base) continue;
+    const finish=eff.get(t.id).finish, delta=finish-base.finish;
+    if(delta) shifts.set(t.id,{delta,from:base.finish,to:finish,tone:delta>0?'later':'earlier'});
+  }
+  return shifts;
 }
 
 export function trace(links,id,backward=false) {
